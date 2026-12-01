@@ -4,6 +4,64 @@ import pandas as pd
 import streamlit as st
 
 
+def _somar_um_ano(dt: date) -> date:
+    """Soma 1 ano à data informada, tratando 29/02 -> 28/02."""
+    try:
+        return dt.replace(year=dt.year + 1)
+    except ValueError:
+        return dt.replace(year=dt.year + 1, month=2, day=28)
+
+
+def calcular_status_por_data(data_str: str) -> str:
+    """Retorna 'Válido', 'X Dias para vencer' ou 'Vencido' a partir de DD/MM/AAAA."""
+    if not data_str or not str(data_str).strip():
+        return "Vencido"
+    try:
+        dt_val = datetime.strptime(str(data_str).strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return "Vencido"
+
+    dias = (dt_val - date.today()).days
+    if dias < 0:
+        return "Vencido"
+    if dias <= 30:
+        return f"{dias} Dias para vencer"
+    return "Válido"
+
+
+def calcular_status_recarga(data_validade_str: str) -> str:
+    """Mantém compatibilidade para cálculo de status por data DD/MM/AAAA."""
+    return calcular_status_por_data(data_validade_str)
+
+
+def calcular_status_teste_hidrostatico(data_prox_th_str: str) -> str:
+    """Calcula automaticamente o status do teste hidrostático pela próxima data."""
+    return calcular_status_por_data(data_prox_th_str)
+
+
+def _parse_data_br(data_str: str, padrao: date) -> date:
+    if not data_str or not str(data_str).strip():
+        return padrao
+    try:
+        return datetime.strptime(str(data_str).strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return padrao
+
+
+def _renumerar_empresa(cursor, empresa_id: str):
+    """Mantém a coluna NUM em ordem sequencial (1, 2, 3...) por empresa."""
+    cursor.execute(
+        "SELECT id FROM extintores WHERE empresa_id = ? ORDER BY num ASC, id ASC",
+        (empresa_id,),
+    )
+    ids = [row[0] for row in cursor.fetchall()]
+    for idx, reg_id in enumerate(ids, start=1):
+        cursor.execute(
+            "UPDATE extintores SET num = ? WHERE id = ?",
+            (idx, reg_id),
+        )
+
+
 def init_extintores_db(db_path: str = "sst_sistema.db"):
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
@@ -44,39 +102,28 @@ def _proximo_num_empresa(cursor, empresa_id: str) -> int:
     return int(cursor.fetchone()[0])
 
 
-def calcular_status_recarga(data_validade_str: str) -> str:
-    """Retorna 'Válido', 'Vencido' ou 'X Dias para vencer' a partir de DD/MM/AAAA."""
-    if not data_validade_str:
-        return "Vencido"
-    try:
-        dt_val = datetime.strptime(data_validade_str.strip(), "%d/%m/%Y").date()
-    except ValueError:
-        return "Vencido"
-
-    hoje = date.today()
-    dias = (dt_val - hoje).days
-
-    if dias < 0:
-        return "Vencido"
-    if dias <= 30:
-        return f"{dias} Dias para vencer"
-    return "Válido"
-
-
 def inserir_extintor(
     empresa_id: str,
     local_extintor: str,
     tipo_extintor: str,
     carga: str,
     data_recarga: str,
-    validade_recarga: str,
-    proxima_recarga: str,
+    validade_recarga: str | None = None,
+    proxima_recarga: str | None = None,
     data_ultimo_teste_hidrostatico: str = "",
-    status_teste_hidrostatico: str = "Válido",
+    status_teste_hidrostatico: str | None = None,
     data_proximo_teste_hidrostatico: str = "",
     observacoes: str = "",
     db_path: str = "sst_sistema.db",
 ) -> int:
+    dt_rec = _parse_data_br(data_recarga, date.today())
+    data_rec_fmt = dt_rec.strftime("%d/%m/%Y")
+    prox_rec_fmt = _somar_um_ano(dt_rec).strftime("%d/%m/%Y")
+    val_rec_status = calcular_status_recarga(prox_rec_fmt)
+
+    prox_th_fmt = data_proximo_teste_hidrostatico.strip()
+    status_th = calcular_status_teste_hidrostatico(prox_th_fmt)
+
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
@@ -105,12 +152,12 @@ def inserir_extintor(
         local_extintor.strip(),
         tipo_extintor.strip(),
         carga.strip(),
-        data_recarga.strip(),
-        validade_recarga.strip(),
-        proxima_recarga.strip(),
+        data_rec_fmt,
+        val_rec_status,
+        prox_rec_fmt,
         data_ultimo_teste_hidrostatico.strip(),
-        status_teste_hidrostatico.strip(),
-        data_proximo_teste_hidrostatico.strip(),
+        status_th,
+        prox_th_fmt,
         observacoes.strip(),
         criado_em,
     ))
@@ -119,6 +166,75 @@ def inserir_extintor(
     conn.commit()
     conn.close()
     return novo_id
+
+
+def atualizar_extintor(
+    extintor_id: int,
+    empresa_id: str,
+    local_extintor: str,
+    tipo_extintor: str,
+    carga: str,
+    data_recarga: str,
+    data_ultimo_teste_hidrostatico: str = "",
+    data_proximo_teste_hidrostatico: str = "",
+    observacoes: str = "",
+    db_path: str = "sst_sistema.db",
+):
+    dt_rec = _parse_data_br(data_recarga, date.today())
+    data_rec_fmt = dt_rec.strftime("%d/%m/%Y")
+    prox_rec_fmt = _somar_um_ano(dt_rec).strftime("%d/%m/%Y")
+    val_rec_status = calcular_status_recarga(prox_rec_fmt)
+
+    prox_th_fmt = data_proximo_teste_hidrostatico.strip()
+    status_th = calcular_status_teste_hidrostatico(prox_th_fmt)
+
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        UPDATE extintores
+        SET local_extintor = ?,
+            tipo_extintor = ?,
+            carga = ?,
+            data_recarga = ?,
+            validade_recarga = ?,
+            proxima_recarga = ?,
+            data_ultimo_teste_hidrostatico = ?,
+            status_teste_hidrostatico = ?,
+            data_proximo_teste_hidrostatico = ?,
+            observacoes = ?
+        WHERE id = ? AND empresa_id = ?
+    """, (
+        local_extintor.strip(),
+        tipo_extintor.strip(),
+        carga.strip(),
+        data_rec_fmt,
+        val_rec_status,
+        prox_rec_fmt,
+        data_ultimo_teste_hidrostatico.strip(),
+        status_th,
+        prox_th_fmt,
+        observacoes.strip(),
+        extintor_id,
+        empresa_id,
+    ))
+
+    conn.commit()
+    conn.close()
+
+
+def excluir_extintor(extintor_id: int, empresa_id: str, db_path: str = "sst_sistema.db"):
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "DELETE FROM extintores WHERE id = ? AND empresa_id = ?",
+        (extintor_id, empresa_id),
+    )
+    _renumerar_empresa(cursor, empresa_id)
+
+    conn.commit()
+    conn.close()
 
 
 def listar_extintores_por_empresa(empresa_id: str, db_path: str = "sst_sistema.db") -> list[dict]:
@@ -161,13 +277,8 @@ def render_dashboard_extintores(registros: list[dict]):
 
     df = pd.DataFrame(registros).copy()
 
-    status_rec_raw = df["proxima_recarga"].apply(calcular_status_recarga)
-    status_th_raw = df["data_proximo_teste_hidrostatico"].apply(
-        lambda d: "Vencido" if calcular_status_recarga(d) == "Vencido" else "Válido"
-    )
-
-    df["_status_recarga"] = status_rec_raw
-    df["_status_th"] = status_th_raw
+    df["_status_recarga"] = df["proxima_recarga"].apply(calcular_status_recarga)
+    df["_status_th"] = df["data_proximo_teste_hidrostatico"].apply(calcular_status_teste_hidrostatico)
 
     total = len(df)
     rec_validos = int((df["_status_recarga"] == "Válido").sum())
@@ -198,7 +309,7 @@ def render_dashboard_extintores(registros: list[dict]):
 
     st.markdown("**⚠️ Extintores que Requerem Atenção (Recarga ou Teste Hidrostático)**")
     criticos = df[
-        (df["_status_recarga"] != "Válido") | (df["_status_th"] == "Vencido")
+        (df["_status_recarga"] != "Válido") | (df["_status_th"] != "Válido")
     ].copy()
 
     if criticos.empty:
@@ -268,72 +379,125 @@ def render_controle_extintores(
         render_dashboard_extintores(registros)
         return
 
+    tipos_extintor = [
+        "Pó químico BC",
+        "Pó químico ABC",
+        "Água",
+        "Dióxido de carbono (CO2)",
+        "Espuma Mecânica",
+        "Outro",
+    ]
+
+    # Formulário de Cadastro (Próxima recarga calculada automaticamente em +1 ano)
     with st.expander("➕ Cadastrar Novo Extintor", expanded=False):
         with st.form("form_novo_extintor", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 2, 1])
             local_extintor = c1.text_input("Local do Extintor *", placeholder="Ex.: Almoxarifado mezanino")
-            tipo_extintor = c2.selectbox(
-                "Tipo do Extintor *",
-                [
-                    "Pó químico BC",
-                    "Pó químico ABC",
-                    "Água",
-                    "Dióxido de carbono (CO2)",
-                    "Espuma Mecânica",
-                    "Outro",
-                ],
-            )
+            tipo_extintor = c2.selectbox("Tipo do Extintor *", tipos_extintor)
             carga = c3.text_input("Carga *", placeholder="Ex.: 4kg / 10L")
 
             c4, c5, c6 = st.columns(3)
-            dt_recarga = c4.date_input("Data da Recarga *", format="DD/MM/YYYY")
-            dt_prox_recarga = c5.date_input("Próxima Recarga *", format="DD/MM/YYYY")
-            dt_ultimo_th = c6.date_input("Data do Último Teste Hidrostático", format="DD/MM/YYYY")
+            dt_recarga = c4.date_input("Data da Recarga * (Próxima = +1 ano)", format="DD/MM/YYYY")
+            dt_ultimo_th = c5.date_input("Data do Último Teste Hidrostático", format="DD/MM/YYYY")
+            dt_prox_th = c6.date_input("Data do Próximo Teste Hidrostático *", format="DD/MM/YYYY")
 
-            c7, c8 = st.columns([1, 2])
-            dt_prox_th = c7.date_input("Data do Próximo Teste Hidrostático", format="DD/MM/YYYY")
-            observacoes = c8.text_input("Observações", placeholder="Opcional")
+            observacoes = st.text_input("Observações", placeholder="Opcional")
 
             submitted = st.form_submit_button("Salvar Extintor", type="primary")
             if submitted:
                 if not local_extintor.strip() or not carga.strip():
                     st.error("Preencha os campos obrigatórios: Local do Extintor e Carga.")
                 else:
-                    validade_rec_str = dt_prox_recarga.strftime("%d/%m/%Y")
-                    status_rec = calcular_status_recarga(validade_rec_str)
-
-                    status_th_bruto = calcular_status_recarga(dt_prox_th.strftime("%d/%m/%Y"))
-                    status_th = "Vencido" if status_th_bruto == "Vencido" else "Válido"
-
                     inserir_extintor(
                         empresa_id=empresa_ativa_id,
                         local_extintor=local_extintor,
                         tipo_extintor=tipo_extintor,
                         carga=carga,
                         data_recarga=dt_recarga.strftime("%d/%m/%Y"),
-                        validade_recarga=status_rec,
-                        proxima_recarga=validade_rec_str,
                         data_ultimo_teste_hidrostatico=dt_ultimo_th.strftime("%d/%m/%Y"),
-                        status_teste_hidrostatico=status_th,
                         data_proximo_teste_hidrostatico=dt_prox_th.strftime("%d/%m/%Y"),
                         observacoes=observacoes,
                         db_path=db_path,
                     )
-                    st.success("Extintor cadastrado com sucesso!")
+                    st.success("Extintor cadastrado com sucesso! Próxima recarga definida para +1 ano.")
                     st.rerun()
 
     if not registros:
         st.info("Nenhum extintor cadastrado para esta empresa.")
         return
 
+    # Seleção para Editar ou Excluir
+    st.markdown("#### ✏️ Editar ou Excluir Extintor")
+    mapa_selecao = {
+        f"Nº {r['num']} — {r['local_extintor']} ({r['tipo_extintor']} - {r['carga']})": r
+        for r in registros
+    }
+    chave_selecionada = st.selectbox(
+        "Selecione o extintor:",
+        list(mapa_selecao.keys()),
+        key=f"sel_extintor_{empresa_ativa_id}",
+    )
+    reg_sel = mapa_selecao[chave_selecionada]
+
+    idx_tipo = tipos_extintor.index(reg_sel["tipo_extintor"]) if reg_sel["tipo_extintor"] in tipos_extintor else 0
+    dt_rec_atual = _parse_data_br(reg_sel.get("data_recarga", ""), date.today())
+    dt_ult_th_atual = _parse_data_br(reg_sel.get("data_ultimo_teste_hidrostatico", ""), date.today())
+    dt_prox_th_atual = _parse_data_br(reg_sel.get("data_proximo_teste_hidrostatico", ""), date.today())
+
+    with st.form(f"form_editar_extintor_{reg_sel['id']}"):
+        e1, e2, e3 = st.columns([2, 2, 1])
+        edit_local = e1.text_input("Local do Extintor *", value=reg_sel.get("local_extintor", ""))
+        edit_tipo = e2.selectbox("Tipo do Extintor *", tipos_extintor, index=idx_tipo)
+        edit_carga = e3.text_input("Carga *", value=reg_sel.get("carga", ""))
+
+        e4, e5, e6 = st.columns(3)
+        edit_dt_recarga = e4.date_input("Data da Recarga * (Próxima = +1 ano)", value=dt_rec_atual, format="DD/MM/YYYY")
+        edit_dt_ultimo_th = e5.date_input("Data do Último Teste Hidrostático", value=dt_ult_th_atual, format="DD/MM/YYYY")
+        edit_dt_prox_th = e6.date_input("Data do Próximo Teste Hidrostático *", value=dt_prox_th_atual, format="DD/MM/YYYY")
+
+        edit_obs = st.text_input("Observações", value=reg_sel.get("observacoes") or "")
+
+        b_salvar, b_excluir = st.columns([1, 1])
+        salvar_edicao = b_salvar.form_submit_button("💾 Salvar Alterações", type="primary")
+        confirmar_exclusao = b_excluir.form_submit_button("🗑️ Excluir Extintor")
+
+        if salvar_edicao:
+            if not edit_local.strip() or not edit_carga.strip():
+                st.error("Preencha os campos obrigatórios: Local do Extintor e Carga.")
+            else:
+                atualizar_extintor(
+                    extintor_id=int(reg_sel["id"]),
+                    empresa_id=empresa_ativa_id,
+                    local_extintor=edit_local,
+                    tipo_extintor=edit_tipo,
+                    carga=edit_carga,
+                    data_recarga=edit_dt_recarga.strftime("%d/%m/%Y"),
+                    data_ultimo_teste_hidrostatico=edit_dt_ultimo_th.strftime("%d/%m/%Y"),
+                    data_proximo_teste_hidrostatico=edit_dt_prox_th.strftime("%d/%m/%Y"),
+                    observacoes=edit_obs,
+                    db_path=db_path,
+                )
+                st.success("Extintor atualizado com sucesso!")
+                st.rerun()
+
+        if confirmar_exclusao:
+            excluir_extintor(
+                extintor_id=int(reg_sel["id"]),
+                empresa_id=empresa_ativa_id,
+                db_path=db_path,
+            )
+            st.success("Extintor excluído e numeração atualizada!")
+            st.rerun()
+
+    st.divider()
+
+    # Tabela de Controle
     df = pd.DataFrame(registros)
     df["VALIDADE DA RECARGA"] = df["proxima_recarga"].apply(
         lambda d: formatar_indicador_status(calcular_status_recarga(d))
     )
     df["STATUS DO TESTE HIDROSTÁTICO"] = df["data_proximo_teste_hidrostatico"].apply(
-        lambda d: formatar_indicador_status(
-            "Vencido" if calcular_status_recarga(d) == "Vencido" else "Válido"
-        )
+        lambda d: formatar_indicador_status(calcular_status_teste_hidrostatico(d))
     )
 
     df_exibicao = pd.DataFrame({
