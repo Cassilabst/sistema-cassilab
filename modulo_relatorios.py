@@ -60,23 +60,33 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
 
     alvo = ""
     if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
-        alvo = str(empresa_filtro).strip().lower()
+        alvo = " ".join(str(empresa_filtro).strip().lower().split())
     elif not is_admin and emp_usuario:
-        alvo = str(emp_usuario).strip().lower()
+        alvo = " ".join(str(emp_usuario).strip().lower().split())
 
     if alvo:
         cols_emp = [c for c in ["empresa_id", "empresa"] if c in df_ext.columns]
         if cols_emp:
             mascara = pd.Series(False, index=df_ext.index)
             for col in cols_emp:
-                valores = df_ext[col].fillna("").astype(str).str.strip().str.lower()
+                valores = (
+                    df_ext[col]
+                    .fillna("")
+                    .astype(str)
+                    .str.strip()
+                    .str.lower()
+                    .apply(lambda s: " ".join(s.split()))
+                )
                 mascara = mascara | (valores == alvo)
             df_filtrado = df_ext[mascara]
             if not df_filtrado.empty:
                 df_ext = df_filtrado
 
     if "num" in df_ext.columns:
-        df_ext = df_ext.sort_values(by=["num", "id"] if "id" in df_ext.columns else ["num"], ascending=True)
+        df_ext = df_ext.sort_values(
+            by=["num", "id"] if "id" in df_ext.columns else ["num"],
+            ascending=True,
+        )
 
     linhas = []
     for _, row in df_ext.iterrows():
