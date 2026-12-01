@@ -21,6 +21,15 @@ OPCOES_CARGA = [
     "100L - Sobre rodas",
 ]
 
+TIPOS_EXTINTOR = [
+    "Pó químico BC",
+    "Pó químico ABC",
+    "Água",
+    "Dióxido de carbono (CO2)",
+    "Espuma Mecânica",
+    "Outro",
+]
+
 
 def padronizar_carga(carga_str: str) -> str:
     """Garante '- Sobre rodas' para capacidades > 20kg ou >= 20L."""
@@ -37,6 +46,7 @@ def padronizar_carga(carga_str: str) -> str:
             return f"{base} - Sobre rodas"
         return base
     return texto
+
 
 def _somar_anos(dt: date, anos: int) -> date:
     """Soma N anos à data informada, tratando 29/02 -> 28/02."""
@@ -311,6 +321,67 @@ def formatar_indicador_status(status: str) -> str:
     return texto
 
 
+@st.dialog("✏️ Editar Extintor")
+def _dialog_editar_extintor(reg: dict, empresa_id: str, db_path: str):
+    st.caption(f"Extintor Nº {reg['num']}")
+
+    idx_tipo = TIPOS_EXTINTOR.index(reg["tipo_extintor"]) if reg["tipo_extintor"] in TIPOS_EXTINTOR else 0
+    carga_atual = padronizar_carga(reg.get("carga") or OPCOES_CARGA[0])
+    opcoes_carga_edicao = list(OPCOES_CARGA)
+    if carga_atual not in opcoes_carga_edicao:
+        opcoes_carga_edicao.insert(0, carga_atual)
+    idx_carga = opcoes_carga_edicao.index(carga_atual)
+
+    dt_rec_atual = _parse_data_br(reg.get("data_recarga", ""), date.today())
+    dt_ult_th_atual = _parse_data_br(reg.get("data_ultimo_teste_hidrostatico", ""), date.today())
+
+    with st.form(f"popup_editar_extintor_{reg['id']}"):
+        edit_local = st.text_input("Local do Extintor *", value=reg.get("local_extintor", ""))
+
+        c1, c2 = st.columns(2)
+        edit_tipo = c1.selectbox("Tipo do Extintor *", TIPOS_EXTINTOR, index=idx_tipo)
+        edit_carga = c2.selectbox("Carga (Peso / Litros) *", opcoes_carga_edicao, index=idx_carga)
+
+        c3, c4 = st.columns(2)
+        edit_dt_recarga = c3.date_input(
+            "Data da Recarga * (+1 ano)",
+            value=dt_rec_atual,
+            format="DD/MM/YYYY",
+        )
+        edit_dt_ultimo_th = c4.date_input(
+            "Último Teste Hidrostático * (+5 anos)",
+            value=dt_ult_th_atual,
+            format="DD/MM/YYYY",
+        )
+
+        edit_obs = st.text_input("Observações", value=reg.get("observacoes") or "")
+
+        b_salvar, b_fechar = st.columns(2)
+        salvar = b_salvar.form_submit_button("💾 Salvar", type="primary", use_container_width=True)
+        fechar = b_fechar.form_submit_button("Cancelar", use_container_width=True)
+
+        if salvar:
+            if not edit_local.strip():
+                st.error("Preencha o campo obrigatório: Local do Extintor.")
+            else:
+                atualizar_extintor(
+                    extintor_id=int(reg["id"]),
+                    empresa_id=empresa_id,
+                    local_extintor=edit_local,
+                    tipo_extintor=edit_tipo,
+                    carga=edit_carga,
+                    data_recarga=edit_dt_recarga.strftime("%d/%m/%Y"),
+                    data_ultimo_teste_hidrostatico=edit_dt_ultimo_th.strftime("%d/%m/%Y"),
+                    observacoes=edit_obs,
+                    db_path=db_path,
+                )
+                st.session_state.extintor_confirmar_excluir_id = None
+                st.rerun()
+
+        if fechar:
+            st.rerun()
+
+
 def render_dashboard_extintores(registros: list[dict]):
     st.markdown("### 📊 Dashboard — Controle de Extintores")
 
@@ -390,6 +461,8 @@ def render_controle_extintores(
 
     if "extintores_view" not in st.session_state:
         st.session_state.extintores_view = "tabela"
+    if "extintor_confirmar_excluir_id" not in st.session_state:
+        st.session_state.extintor_confirmar_excluir_id = None
 
     col_titulo, col_btn = st.columns([4, 1])
     with col_titulo:
@@ -398,6 +471,7 @@ def render_controle_extintores(
         if st.session_state.extintores_view == "tabela":
             if st.button("📊 Dashboard", use_container_width=True):
                 st.session_state.extintores_view = "dashboard"
+                st.session_state.extintor_confirmar_excluir_id = None
                 st.rerun()
         else:
             if st.button("📋 Voltar à Tabela", use_container_width=True):
@@ -423,80 +497,14 @@ def render_controle_extintores(
         render_dashboard_extintores(registros)
         return
 
-    tipos_extintor = [
-        "Pó químico BC",
-        "Pó químico ABC",
-        "Água",
-        "Dióxido de carbono (CO2)",
-        "Espuma Mecânica",
-        "Outro",
-    ]
-
-    # Formulário de Cadastro (Próxima recarga = +1 ano | Próximo teste hidrostático = +5 anos)
+    # 1. Cadastro de Novo Extintor
     with st.expander("➕ Cadastrar Novo Extintor", expanded=False):
         with st.form("form_novo_extintor", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 2, 2])
             local_extintor = c1.text_input("Local do Extintor *", placeholder="Ex.: Almoxarifado mezanino")
-            tipo_extintor = c2.selectbox("Tipo do Extintor *", tipos_extintor)
+            tipo_extintor = c2.selectbox("Tipo do Extintor *", TIPOS_EXTINTOR)
             carga = c3.selectbox("Carga (Peso / Litros) *", OPCOES_CARGA)
 
             c4, c5 = st.columns(2)
             dt_recarga = c4.date_input("Data da Recarga * (Próxima = +1 ano)", format="DD/MM/YYYY")
-            dt_ultimo_th = c5.date_input("Data do Último Teste Hidrostático * (Próximo = +5 anos)", format="DD/MM/YYYY")
-
-            observacoes = st.text_input("Observações", placeholder="Opcional")
-
-            submitted = st.form_submit_button("Salvar Extintor", type="primary")
-            if submitted:
-                if not local_extintor.strip():
-                    st.error("Preencha o campo obrigatório: Local do Extintor.")
-                else:
-                    inserir_extintor(
-                        empresa_id=empresa_ativa_id,
-                        local_extintor=local_extintor,
-                        tipo_extintor=tipo_extintor,
-                        carga=carga,
-                        data_recarga=dt_recarga.strftime("%d/%m/%Y"),
-                        data_ultimo_teste_hidrostatico=dt_ultimo_th.strftime("%d/%m/%Y"),
-                        observacoes=observacoes,
-                        db_path=db_path,
-                    )
-                    st.success("Extintor cadastrado com sucesso! Recarga (+1 ano) e teste hidrostático (+5 anos) calculados.")
-                    st.rerun()
-
-    if not registros:
-        st.info("Nenhum extintor cadastrado para esta empresa.")
-        return
-
-    # Seleção para Editar ou Excluir
-    st.markdown("#### ✏️ Editar ou Excluir Extintor")
-    mapa_selecao = {
-        f"Nº {r['num']} — {r['local_extintor']} ({r['tipo_extintor']} - {padronizar_carga(r['carga'])})": r
-        for r in registros
-    }
-    chave_selecionada = st.selectbox(
-        "Selecione o extintor:",
-        list(mapa_selecao.keys()),
-        key=f"sel_extintor_{empresa_ativa_id}",
-    )
-    reg_sel = mapa_selecao[chave_selecionada]
-
-    idx_tipo = tipos_extintor.index(reg_sel["tipo_extintor"]) if reg_sel["tipo_extintor"] in tipos_extintor else 0
-    carga_atual = padronizar_carga(reg_sel.get("carga") or OPCOES_CARGA[0])
-    opcoes_carga_edicao = list(OPCOES_CARGA)
-    if carga_atual not in opcoes_carga_edicao:
-        opcoes_carga_edicao.insert(0, carga_atual)
-    idx_carga = opcoes_carga_edicao.index(carga_atual)
-
-    dt_rec_atual = _parse_data_br(reg_sel.get("data_recarga", ""), date.today())
-    dt_ult_th_atual = _parse_data_br(reg_sel.get("data_ultimo_teste_hidrostatico", ""), date.today())
-
-    with st.form(f"form_editar_extintor_{reg_sel['id']}"):
-        e1, e2, e3 = st.columns([2, 2, 2])
-        edit_local = e1.text_input("Local do Extintor *", value=reg_sel.get("local_extintor", ""))
-        edit_tipo = e2.selectbox("Tipo do Extintor *", tipos_extintor, index=idx_tipo)
-        edit_carga = e3.selectbox("Carga (Peso / Litros) *", opcoes_carga_edicao, index=idx_carga)
-
-        e4, e5 = st.columns(2)
-        edit_dt_recarga = e4.date_input("Data da Recarga * (Próxima = +1 ano)", value=dt_rec_atual, format="DD/MM/YYYY")
-        edit_dt_ultimo_th = e5.date
+            dt_ultimo_th = c5.date_input("Data do Último Teste Hidrostático * (Próximo = +5 anos)",
