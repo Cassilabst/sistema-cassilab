@@ -168,133 +168,152 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         }
 
         @media print {
-    @page { size: A4 landscape; margin: 6mm; }
+            @page { size: A4 landscape; margin: 5mm; }
 
-    section[data-testid="stSidebar"],
-    div[data-testid="stSidebar"],
-    header,
-    footer,
-    [data-testid="stHeader"],
-    [data-testid="stToolbar"],
-    [data-testid="stDecoration"],
-    [data-testid="stDivider"],
-    hr,
-    .stButton,
-    .stDownloadButton,
-    div[data-testid="stDownloadButton"],
-    .stCheckbox,
-    .stSelectbox,
-    .stAlert,
-    iframe,
-    div[data-testid="stIFrame"],
-    div[data-testid="stImage"],
-    .print-hide,
-    .no-print,
-    label {
-        display: none !important;
-        visibility: hidden !important;
-        height: 0 !important;
-        width: 0 !important;
-        max-height: 0 !important;
-        overflow: hidden !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        border: none !important;
-    }
+            section[data-testid="stSidebar"],
+            div[data-testid="stSidebar"],
+            header,
+            footer,
+            [data-testid="stHeader"],
+            [data-testid="stToolbar"],
+            [data-testid="stDecoration"],
+            [data-testid="stDivider"],
+            hr,
+            .stButton,
+            .stDownloadButton,
+            div[data-testid="stDownloadButton"],
+            .stCheckbox,
+            .stSelectbox,
+            .stAlert,
+            iframe,
+            div[data-testid="stIFrame"],
+            div[data-testid="stImage"],
+            .print-hide,
+            .no-print,
+            label {
+                display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                width: 0 !important;
+                max-height: 0 !important;
+                overflow: hidden !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                border: none !important;
+            }
 
-    body > * h1,
-    [data-testid="stMain"] > div > div > h1 {
-        display: none !important;
-    }
+            body > * h1,
+            [data-testid="stMain"] > div > div > h1 {
+                display: none !important;
+            }
 
-    body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
-        background-color: #ffffff !important;
-        color: #000000 !important;
-        width: 100% !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
+            body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+                width: 100% !important;
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
 
-    [data-testid="stMainBlockContainer"],
-    .block-container {
-        margin-top: 0 !important;
-        padding-top: 0 !important;
-    }
+            [data-testid="stMainBlockContainer"],
+            .block-container {
+                margin-top: 0 !important;
+                margin-bottom: 0 !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+                min-height: 0 !important;
+            }
 
-    [data-testid="stVerticalBlock"],
-    [data-testid="stHorizontalBlock"],
-    [data-testid="stElementContainer"],
-    .element-container,
-    .stMarkdown {
-        gap: 0 !important;
-        margin-top: 0 !important;
-        margin-bottom: 0 !important;
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
-        min-height: 0 !important;
-    }
+            [data-testid="stVerticalBlock"],
+            [data-testid="stHorizontalBlock"],
+            [data-testid="stElementContainer"],
+            .element-container,
+            .stMarkdown {
+                gap: 0 !important;
+                margin-top: 0 !important;
+                margin-bottom: 0 !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+                min-height: 0 !important;
+            }
 
-    [data-testid="stElementContainer"]:empty,
-    .element-container:empty,
-    .stMarkdown:empty,
-    div:empty {
-        display: none !important;
-        height: 0 !important;
-        margin: 0 !important;
-        padding: 0 !important;
-    }
+            [data-testid="stElementContainer"]:empty,
+            .element-container:empty,
+            .stMarkdown:empty,
+            div:empty {
+                display: none !important;
+                height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
 
-    .print-header {
-        display: block !important;
-        margin-top: -16px !important;
-        margin-bottom: 8px !important;
-        padding-top: 0 !important;
-        font-family: Arial, sans-serif !important;
-        color: #000000 !important;
-    }
-    .print-header h1,
-    .print-header h2,
-    .print-header p {
-        color: #000000 !important;
-        margin-top: 0 !important;
-    }
+            .print-header {
+                display: block !important;
+                margin-top: 0 !important;
+                margin-bottom: 6px !important;
+                padding-top: 0 !important;
+                font-family: Arial, sans-serif !important;
+                color: #000000 !important;
+            }
+            .print-header h1,
+            .print-header h2,
+            .print-header p {
+                color: #000000 !important;
+                margin-top: 0 !important;
+                margin-bottom: 2px !important;
+            }
+            .print-header hr {
+                display: block !important;
+                visibility: visible !important;
+                height: 1px !important;
+                margin: 6px 0 8px 0 !important;
+                border: 0 !important;
+                border-top: 1px solid #000000 !important;
+            }
 
-    .tabela-container {
-        overflow: visible !important;
-        width: 100% !important;
-        height: auto !important;
-        display: block !important;
-        margin-bottom: 12px !important;
-    }
-    .tabela-relatorio {
-        width: 100% !important;
-        background-color: #ffffff !important;
-    }
-    .tabela-relatorio tr {
-        page-break-inside: avoid;
-        page-break-after: auto;
-    }
-    .tabela-relatorio th {
-        background-color: #cccccc !important;
-        color: #000000 !important;
-        font-weight: bold !important;
-        border: 1px solid #000000 !important;
-        padding: 8px !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
-    .tabela-relatorio td {
-        color: #000000 !important;
-        background-color: #ffffff !important;
-        border: 1px solid #000000 !important;
-        padding: 6px !important;
-        font-weight: 500 !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
-}
+            .tabela-container {
+                overflow: visible !important;
+                width: 100% !important;
+                height: auto !important;
+                display: block !important;
+                margin-bottom: 0 !important;
+                padding-bottom: 0 !important;
+            }
+            .tabela-relatorio {
+                width: 100% !important;
+                font-size: 9.5px !important;
+                line-height: 1.2 !important;
+                background-color: #ffffff !important;
+                page-break-after: auto !important;
+                break-after: auto !important;
+            }
+            .tabela-relatorio tr {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            .tabela-relatorio th {
+                background-color: #cccccc !important;
+                color: #000000 !important;
+                font-weight: bold !important;
+                border: 1px solid #000000 !important;
+                padding: 4px 5px !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .tabela-relatorio td {
+                color: #000000 !important;
+                background-color: #ffffff !important;
+                border: 1px solid #000000 !important;
+                padding: 3px 5px !important;
+                font-weight: 500 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
         </style>
     """, unsafe_allow_html=True)
 
