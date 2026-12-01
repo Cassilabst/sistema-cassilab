@@ -1,7 +1,41 @@
+import re
 import sqlite3
 from datetime import date, datetime
 import pandas as pd
 import streamlit as st
+
+
+OPCOES_CARGA = [
+    "4kg",
+    "6kg",
+    "8kg",
+    "12kg",
+    "20kg",
+    "10L",
+    "20L",
+    "30kg - Sobre rodas",
+    "50kg - Sobre rodas",
+    "70kg - Sobre rodas",
+    "50L - Sobre rodas",
+    "75L - Sobre rodas",
+    "100L - Sobre rodas",
+]
+
+
+def padronizar_carga(carga_str: str) -> str:
+    """Garante '- Sobre rodas' para qualquer capacidade acima de 20 (kg ou L)."""
+    texto = (carga_str or "").strip()
+    if not texto:
+        return ""
+    match = re.match(r"^\s*(\d+(?:[.,]\d+)?)\s*(kg|l)\b", texto, flags=re.IGNORECASE)
+    if match:
+        valor = float(match.group(1).replace(",", "."))
+        unidade = "kg" if match.group(2).lower() == "kg" else "L"
+        base = f"{match.group(1).replace(',', '.')}{unidade}"
+        if valor > 20:
+            return f"{base} - Sobre rodas"
+        return base
+    return texto
 
 
 def _somar_anos(dt: date, anos: int) -> date:
@@ -117,6 +151,8 @@ def inserir_extintor(
     observacoes: str = "",
     db_path: str = "sst_sistema.db",
 ) -> int:
+    carga_fmt = padronizar_carga(carga)
+
     dt_rec = _parse_data_br(data_recarga, date.today())
     data_rec_fmt = dt_rec.strftime("%d/%m/%Y")
     prox_rec_fmt = _somar_anos(dt_rec, 1).strftime("%d/%m/%Y")
@@ -154,7 +190,7 @@ def inserir_extintor(
         num,
         local_extintor.strip(),
         tipo_extintor.strip(),
-        carga.strip(),
+        carga_fmt,
         data_rec_fmt,
         val_rec_status,
         prox_rec_fmt,
@@ -183,6 +219,8 @@ def atualizar_extintor(
     observacoes: str = "",
     db_path: str = "sst_sistema.db",
 ):
+    carga_fmt = padronizar_carga(carga)
+
     dt_rec = _parse_data_br(data_recarga, date.today())
     data_rec_fmt = dt_rec.strftime("%d/%m/%Y")
     prox_rec_fmt = _somar_anos(dt_rec, 1).strftime("%d/%m/%Y")
@@ -212,7 +250,7 @@ def atualizar_extintor(
     """, (
         local_extintor.strip(),
         tipo_extintor.strip(),
-        carga.strip(),
+        carga_fmt,
         data_rec_fmt,
         val_rec_status,
         prox_rec_fmt,
@@ -281,6 +319,7 @@ def render_dashboard_extintores(registros: list[dict]):
         return
 
     df = pd.DataFrame(registros).copy()
+    df["carga"] = df["carga"].apply(padronizar_carga)
 
     df["_status_recarga"] = df["proxima_recarga"].apply(calcular_status_recarga)
     df["_status_th"] = df["data_proximo_teste_hidrostatico"].apply(calcular_status_teste_hidrostatico)
@@ -396,3 +435,68 @@ def render_controle_extintores(
     # Formulário de Cadastro (Próxima recarga = +1 ano | Próximo teste hidrostático = +5 anos)
     with st.expander("➕ Cadastrar Novo Extintor", expanded=False):
         with st.form("form_novo_extintor", clear_on_submit=True):
+            c1, c2, c3 = st.columns([2, 2, 2])
+            local_extintor = c1.text_input("Local do Extintor *", placeholder="Ex.: Almoxarifado mezanino")
+            tipo_extintor = c2.selectbox("Tipo do Extintor *", tipos_extintor)
+            carga = c3.selectbox("Carga (Peso / Litros) *", OPCOES_CARGA)
+
+            c4, c5 = st.columns(2)
+            dt_recarga = c4.date_input("Data da Recarga * (Próxima = +1 ano)", format="DD/MM/YYYY")
+            dt_ultimo_th = c5.date_input("Data do Último Teste Hidrostático * (Próximo = +5 anos)", format="DD/MM/YYYY")
+
+            observacoes = st.text_input("Observações", placeholder="Opcional")
+
+            submitted = st.form_submit_button("Salvar Extintor", type="primary")
+            if submitted:
+                if not local_extintor.strip():
+                    st.error("Preencha o campo obrigatório: Local do Extintor.")
+                else:
+                    inserir_extintor(
+                        empresa_id=empresa_ativa_id,
+                        local_extintor=local_extintor,
+                        tipo_extintor=tipo_extintor,
+                        carga=carga,
+                        data_recarga=dt_recarga.strftime("%d/%m/%Y"),
+                        data_ultimo_teste_hidrostatico=dt_ultimo_th.strftime("%d/%m/%Y"),
+                        observacoes=observacoes,
+                        db_path=db_path,
+                    )
+                    st.success("Extintor cadastrado com sucesso! Recarga (+1 ano) e teste hidrostático (+5 anos) calculados.")
+                    st.rerun()
+
+    if not registros:
+        st.info("Nenhum extintor cadastrado para esta empresa.")
+        return
+
+    # Seleção para Editar ou Excluir
+    st.markdown("#### ✏️ Editar ou Excluir Extintor")
+    mapa_selecao = {
+        f"Nº {r['num']} — {r['local_extintor']} ({r['tipo_extintor']} - {padronizar_carga(r['carga'])})": r
+        for r in registros
+    }
+    chave_selecionada = st.selectbox(
+        "Selecione o extintor:",
+        list(mapa_selecao.keys()),
+        key=f"sel_extintor_{empresa_ativa_id}",
+    )
+    reg_sel = mapa_selecao[chave_selecionada]
+
+    idx_tipo = tipos_extintor.index(reg_sel["tipo_extintor"]) if reg_sel["tipo_extintor"] in tipos_extintor else 0
+    carga_atual = padronizar_carga(reg_sel.get("carga") or OPCOES_CARGA[0])
+    opcoes_carga_edicao = list(OPCOES_CARGA)
+    if carga_atual not in opcoes_carga_edicao:
+        opcoes_carga_edicao.insert(0, carga_atual)
+    idx_carga = opcoes_carga_edicao.index(carga_atual)
+
+    dt_rec_atual = _parse_data_br(reg_sel.get("data_recarga", ""), date.today())
+    dt_ult_th_atual = _parse_data_br(reg_sel.get("data_ultimo_teste_hidrostatico", ""), date.today())
+
+    with st.form(f"form_editar_extintor_{reg_sel['id']}"):
+        e1, e2, e3 = st.columns([2, 2, 2])
+        edit_local = e1.text_input("Local do Extintor *", value=reg_sel.get("local_extintor", ""))
+        edit_tipo = e2.selectbox("Tipo do Extintor *", tipos_extintor, index=idx_tipo)
+        edit_carga = e3.selectbox("Carga (Peso / Litros) *", opcoes_carga_edicao, index=idx_carga)
+
+        e4, e5 = st.columns(2)
+        edit_dt_recarga = e4.date_input("Data da Recarga * (Próxima = +1 ano)", value=dt_rec_atual, format="DD/MM/YYYY")
+        edit_dt_ultimo_th = e5.date
