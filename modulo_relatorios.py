@@ -9,7 +9,6 @@ from modulo_extintores_hidrantes import (
     calcular_status_teste_hidrostatico,
     formatar_indicador_status,
     init_extintores_db,
-    listar_extintores_por_empresa,
     padronizar_carga,
 )
 
@@ -50,63 +49,43 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
 
 
 def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
+    conn_leitura = None
     try:
         init_extintores_db(DB_NAME)
-        nome_alvo = ""
-        if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
-            nome_alvo = " ".join(str(empresa_filtro).strip().lower().split())
-        elif not is_admin and emp_usuario:
-            nome_alvo = " ".join(str(emp_usuario).strip().lower().split())
-
-        conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
-        try:
-            df_todos = pd.read_sql("SELECT * FROM extintores", conn_emp)
-
-            if not nome_alvo:
-                df_ext = df_todos
-            else:
-                candidatos_id = set()
-                cur = conn_emp.cursor()
-                for tabela in ["empresas", "clientes", "cad_empresas", "base_empresas"]:
-                    try:
-                        cur.execute(f"SELECT * FROM {tabela}")
-                        rows = cur.fetchall()
-                        cols = [d[0].lower() for d in cur.description]
-                        idx_nome = next((i for i, c in enumerate(cols) if any(k in c for k in ["nome", "razao", "empresa"])), None)
-                        if idx_nome is not None:
-                            for r in rows:
-                                n_tab = " ".join(str(r[idx_nome] or "").strip().lower().split())
-                                if n_tab == nome_alvo:
-                                    for val in r:
-                                        if val is not None and str(val).strip():
-                                            candidatos_id.add(str(val).strip())
-                    except Exception:
-                        continue
-                candidatos_id.add(str(empresa_filtro or emp_usuario or "").strip())
-
-                lista_regs = []
-                vistos_ids = set()
-                for cid in candidatos_id:
-                    if not cid:
-                        continue
-                    for reg in listar_extintores_por_empresa(cid, db_path=DB_NAME):
-                        rid = reg.get("id")
-                        if rid not in vistos_ids:
-                            vistos_ids.add(rid)
-                            lista_regs.append(reg)
-
-                if lista_regs:
-                    df_ext = pd.DataFrame(lista_regs)
-                else:
-                    df_ext = df_todos[
-                        df_todos["empresa_id"].astype(str).str.strip().str.lower().isin({c.lower() for c in candidatos_id})
-                    ] if "empresa_id" in df_todos.columns else df_todos
-        finally:
-            conn_emp.close()
+        conn_leitura = sqlite3.connect(DB_NAME, timeout=10.0)
+        df_ext = pd.read_sql("SELECT * FROM extintores", conn_leitura)
     except Exception:
         return pd.DataFrame()
+    finally:
+        if conn_leitura is not None:
+            conn_leitura.close()
 
     if df_ext is None or df_ext.empty:
+        return pd.DataFrame()
+
+    alvo = ""
+    if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
+        alvo = " ".join(str(empresa_filtro).strip().lower().split())
+    elif not is_admin and emp_usuario:
+        alvo = " ".join(str(emp_usuario).strip().lower().split())
+
+    if alvo:
+        cols_emp = [c for c in ["empresa_id", "empresa"] if c in df_ext.columns]
+        if cols_emp:
+            mascara = pd.Series(False, index=df_ext.index)
+            for col in cols_emp:
+                valores = (
+                    df_ext[col]
+                    .fillna("")
+                    .astype(str)
+                    .str.strip()
+                    .str.lower()
+                    .apply(lambda s: " ".join(s.split()))
+                )
+                mascara = mascara | (valores == alvo) | valores.str.contains(alvo, regex=False, na=False)
+            df_ext = df_ext[mascara]
+
+    if df_ext.empty:
         return pd.DataFrame()
 
     if "num" in df_ext.columns:
@@ -396,4 +375,85 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     # Ordenação alfabética
     if not df_funcs.empty and "funcionario" in df_funcs.columns: df_funcs = df_funcs.sort_values(by="funcionario", ascending=True)
-    if not
+    if not df_exames.empty and "funcionario" in df_exames.columns: df_exames = df_exames.sort_values(by="funcionario", ascending=True)
+    if not df_trein.empty and "funcionario" in df_trein.columns: df_trein = df_trein.sort_values(by="funcionario", ascending=True)
+    if not df_epis.empty and "funcionario" in df_epis.columns: df_epis = df_epis.sort_values(by="funcionario", ascending=True)
+    if not df_docs.empty and "documento" in df_docs.columns: df_docs = df_docs.sort_values(by="documento", ascending=True)
+    if not df_serv.empty and "servico" in df_serv.columns: df_serv = df_serv.sort_values(by="servico", ascending=True)
+    if not df_abs.empty and "nome" in df_abs.columns: df_abs = df_abs.sort_values(by="nome", ascending=True)
+
+    # Preparar dados de aniversariantes estritamente do MÊS CORRENTE
+    df_aniversariantes = pd.DataFrame()
+    if not df_funcs.empty and "data_nascimento" in df_funcs.columns:
+        mes_atual = datetime.now().month
+        lista_aniv = []
+        for _, row in df_funcs.iterrows():
+            dt_nasc = str(row.get("data_nascimento", "")).strip()
+            if dt_nasc and dt_nasc not in ("nan", "None", ""):
+                try:
+                    partes = dt_nasc.split("/")
+                    if len(partes) >= 2:
+                        dia = int(partes[0])
+                        mes = int(partes[1])
+                        if mes == mes_atual:
+                            lista_aniv.append({
+                                "empresa": row.get("empresa", ""),
+                                "funcionario": row.get("funcionario", ""),
+                                "cargo": row.get("cargo", ""),
+                                "data": dt_nasc,
+                                "_dia": dia
+                            })
+                except Exception:
+                    continue
+        if lista_aniv:
+            df_aniversariantes = pd.DataFrame(lista_aniv)
+            df_aniversariantes = df_aniversariantes.sort_values(by=["_dia"]).drop(columns=["_dia"])
+
+    def renderizar_tabela_html(df, titulo, csv_nome, formatar=True):
+        st.subheader(titulo)
+        if not df.empty:
+            df_fmt = formatar_colunas_func(df) if formatar else df
+            df_view = adicionar_numeracao_func_local(df_fmt)
+            html_tabela = df_view.to_html(classes='tabela-relatorio', index=False, escape=False)
+            st.markdown(f'<div class="tabela-container">{html_tabela}</div>', unsafe_allow_html=True)
+            csv_data = df_view.to_csv(index=False).encode('utf-8')
+            st.download_button(f"📥 Baixar {titulo} (CSV)", data=csv_data, file_name=csv_nome, mime="text/csv", key=f"dl_{csv_nome}")
+        else:
+            st.info(f"Nenhum registro encontrado para {titulo.lower()}.")
+        st.markdown("---")
+
+    def renderizar_aniversariantes_estilo(df):
+        st.subheader("🎂 Aniversariantes do Mês")
+        if not df.empty:
+            empresas_unicas = df["empresa"].unique()
+            for emp in empresas_unicas:
+                st.markdown(f"#### 🏢 {emp}")
+                funcs_emp = df[df["empresa"] == emp]
+                for _, f in funcs_emp.iterrows():
+                    cargo_txt = f" — *{f['cargo']}*" if f["cargo"] else ""
+                    st.markdown(f"* **{f['data'][:5]}** — **{f['funcionario']}**{cargo_txt}")
+                st.markdown("")
+            
+            csv_data = df.to_csv(index=False).encode('utf-8')
+            st.download_button("📥 Baixar Relatório de Aniversariantes (CSV)", data=csv_data, file_name="relatorio_aniversariantes_mes.csv", mime="text/csv", key="dl_aniv_mes")
+        else:
+            st.info("Nenhum aniversariante registrado para este mês.")
+        st.markdown("---")
+
+    if show_funcs: renderizar_tabela_html(df_funcs, "👥 Relatório de Funcionários", "relatorio_funcionarios.csv")
+    if show_ex: renderizar_tabela_html(df_exames, "🩺 Relatório de Exames Ocupacionais", "relatorio_exames.csv")
+    if show_tr: renderizar_tabela_html(df_trein, "📚 Relatório de Treinamentos", "relatorio_treinamentos.csv")
+    if show_epi: renderizar_tabela_html(df_epis, "🦺 Relatório de EPIs", "relatorio_epis.csv")
+    if show_doc: renderizar_tabela_html(df_docs, "📄 Relatório de Documentos", "relatorio_documentos.csv")
+    if show_serv: renderizar_tabela_html(df_serv, "🛠️ Relatório de Serviços Realizados", "relatorio_servicos.csv")
+    if show_ext: renderizar_tabela_html(df_ext_rel, "🧯 Relatório de Extintores e Mangueiras", "relatorio_extintores_mangueiras.csv", formatar=False)
+    if show_abs: renderizar_tabela_html(df_abs, "📊 Relatório de Absenteísmo", "relatorio_absenteismo.csv")
+    if show_aniv: renderizar_aniversariantes_estilo(df_aniversariantes)
+
+
+def adicionar_numeracao_func_local(df):
+    if df is None or df.empty: return df
+    df = df.copy()
+    if "Nº" in df.columns: df = df.drop(columns=["Nº"])
+    df.insert(0, "Nº", range(1, len(df) + 1))
+    return df
