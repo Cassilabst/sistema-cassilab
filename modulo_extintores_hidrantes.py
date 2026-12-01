@@ -487,9 +487,9 @@ def render_controle_extintores(
         empresa_ativa_id = opcoes[empresa_nome]
     else:
         if not empresa_usuario_id:
-            st.error("Empresa não identificada para o usuário logado.")
+            st.warning("Selecione uma empresa no menu principal.")
             return
-        empresa_ativa_id = empresa_usuario_id
+        empresa_ativa_id = str(empresa_usuario_id)
 
     registros = listar_extintores_por_empresa(empresa_ativa_id, db_path=db_path)
 
