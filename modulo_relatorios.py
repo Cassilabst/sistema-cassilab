@@ -141,6 +141,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
     [data-testid="stToolbar"],
     [data-testid="stDecoration"],
     .stButton,
+    .stDownloadButton,                      /* <-- ADICIONE ESTA LINHA */
+    div[data-testid="stDownloadButton"],    /* <-- E ESTA LINHA */
     .stCheckbox,
     .stSelectbox,
     .stAlert,
