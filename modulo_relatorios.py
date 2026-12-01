@@ -276,7 +276,10 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     if is_admin:
         empresa_filtro = emp_global_ativa if emp_global_ativa else "Todas as Empresas"
-        st.caption(f"🏢 Relatório exibindo: **{empresa_filtro}** (definido em Empresa Ativa Global)")
+        st.markdown(
+            f'<div class="print-hide" style="font-size: 0.85rem; color: #666; margin-top: -8px; margin-bottom: 8px;">🏢 Relatório exibindo: <strong>{empresa_filtro}</strong> (definido em Empresa Ativa Global)</div>',
+            unsafe_allow_html=True
+        )
     else:
         empresa_filtro = emp_usuario
 
