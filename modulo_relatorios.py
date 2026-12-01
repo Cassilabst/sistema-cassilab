@@ -39,9 +39,9 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
                             break
                 if cnpj != "Não informado" or logo_b64:
                     break
-            except:
+            except Exception:
                 continue
-    except:
+    except Exception:
         pass
     finally:
         conn.close()
@@ -204,7 +204,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
     """, unsafe_allow_html=True)
 
     col_h1, col_h2, col_h3 = st.columns([0.5, 0.25, 0.25])
-    with col_h1: st.title("📈 Relatórios Consolidados")
+    with col_h1:
+        st.title("📈 Relatórios Consolidados")
     with col_h2:
         components.html("""
             <div style="font-family: Source Sans Pro, sans-serif; margin: 0; padding-top: 5px;">
@@ -222,7 +223,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         """, height=44)
     with col_h3:
         st.markdown("<div style='height: 5px;'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Atualizar Aba", key="btn_atualizar_rel", use_container_width=True): st.rerun()
+        if st.button("🔄 Atualizar Aba", key="btn_atualizar_rel", use_container_width=True):
+            st.rerun()
 
     st.markdown('<p style="font-weight: bold; margin-bottom: 5px;" class="print-hide">Selecione os relatórios que deseja visualizar:</p>', unsafe_allow_html=True)
     c_chk1, c_chk2, c_chk3, c_chk4 = st.columns(4)
@@ -264,4 +266,53 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
                 </div>
                 <div>{logo_rel_html}</div>
             </div>
-            <hr style="border: 1px solid #000000; margin-top: 12px; margin-bottom
+            <hr style="border: 1px solid #000000; margin-top: 12px; margin-bottom: 20px;"/>
+        </div>
+    """, unsafe_allow_html=True)
+
+    conn = sqlite3.connect(DB_NAME, timeout=10.0)
+    try:
+        df_funcs = pd.read_sql("SELECT * FROM base_funcionarios", conn)
+        df_exames = pd.read_sql("SELECT * FROM exames", conn)
+        df_trein = pd.read_sql("SELECT * FROM treinamentos", conn)
+        df_epis = pd.read_sql("SELECT * FROM epis", conn)
+        df_docs = pd.read_sql("SELECT * FROM documentos", conn)
+        df_serv = pd.read_sql("SELECT * FROM servicos_realizados", conn)
+        df_abs = pd.read_sql("SELECT * FROM absenteismo", conn)
+    except Exception:
+        df_funcs, df_exames, df_trein, df_epis, df_docs, df_serv, df_abs = (
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+            pd.DataFrame(),
+        )
+
+    df_ext_rel = _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario)
+    conn.close()
+
+    # Filtragem por empresa
+    if is_admin and empresa_filtro != "Todas as Empresas":
+        emp_lower = str(empresa_filtro).strip().lower()
+        if not df_funcs.empty and "empresa" in df_funcs.columns:
+            df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_exames.empty and "empresa" in df_exames.columns:
+            df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_trein.empty and "empresa" in df_trein.columns:
+            df_trein = df_trein[df_trein["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_epis.empty and "empresa" in df_epis.columns:
+            df_epis = df_epis[df_epis["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_docs.empty and "empresa" in df_docs.columns:
+            df_docs = df_docs[df_docs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_serv.empty and "empresa" in df_serv.columns:
+            df_serv = df_serv[df_serv["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_abs.empty and "empresa" in df_abs.columns:
+            df_abs = df_abs[df_abs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+    elif not is_admin:
+        emp_lower = str(emp_usuario).strip().lower()
+        if not df_funcs.empty and "empresa" in df_funcs.columns:
+            df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_exames.empty and "empresa" in df_exames.columns:
+            df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower()
