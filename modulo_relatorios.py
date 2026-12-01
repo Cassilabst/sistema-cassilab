@@ -141,8 +141,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
     [data-testid="stToolbar"],
     [data-testid="stDecoration"],
     .stButton,
-    .stDownloadButton,                      /* <-- ADICIONE ESTA LINHA */
-    div[data-testid="stDownloadButton"],    /* <-- E ESTA LINHA */
+    .stDownloadButton,
+    div[data-testid="stDownloadButton"],
     .stCheckbox,
     .stSelectbox,
     .stAlert,
@@ -163,7 +163,6 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         border: none !important;
     }
 
-    /* Esconde h1 apenas fora do cabeçalho de impressão */
     body > * h1,
     [data-testid="stMain"] > div > div > h1 {
         display: none !important;
@@ -179,18 +178,38 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         print-color-adjust: exact;
     }
 
-    /* Puxa o conteúdo principal para o topo da página, sem sobra de espaço */
     [data-testid="stMainBlockContainer"],
-    .block-container,
-    [data-testid="stVerticalBlock"] {
+    .block-container {
         margin-top: 0 !important;
         padding-top: 0 !important;
-        gap: 0.25rem !important;
+    }
+
+    [data-testid="stVerticalBlock"],
+    [data-testid="stHorizontalBlock"],
+    [data-testid="stElementContainer"],
+    .element-container,
+    .stMarkdown {
+        gap: 0 !important;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        min-height: 0 !important;
+    }
+
+    [data-testid="stElementContainer"]:empty,
+    .element-container:empty,
+    .stMarkdown:empty,
+    div:empty {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
     }
 
     .print-header {
         display: block !important;
-        margin-top: 0 !important;
+        margin-top: 8px !important;
         margin-bottom: 14px !important;
         padding-top: 0 !important;
         font-family: Arial, sans-serif !important;
