@@ -12,7 +12,7 @@ OPCOES_CARGA = [
     "12kg",
     "20kg",
     "10L",
-    "20L",
+    "20L - Sobre rodas",
     "30kg - Sobre rodas",
     "50kg - Sobre rodas",
     "70kg - Sobre rodas",
