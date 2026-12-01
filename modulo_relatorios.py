@@ -131,7 +131,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         }
 
         @media print {
-    @page { size: A4 landscape; margin: 10mm; }
+    @page { size: A4 landscape; margin: 6mm; }
 
     section[data-testid="stSidebar"],
     div[data-testid="stSidebar"],
@@ -209,8 +209,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     .print-header {
         display: block !important;
-        margin-top: 8px !important;
-        margin-bottom: 14px !important;
+        margin-top: 0 !important;
+        margin-bottom: 8px !important;
         padding-top: 0 !important;
         font-family: Arial, sans-serif !important;
         color: #000000 !important;
@@ -227,7 +227,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         width: 100% !important;
         height: auto !important;
         display: block !important;
-        margin-bottom: 25px !important;
+        margin-bottom: 12px !important;
     }
     .tabela-relatorio {
         width: 100% !important;
