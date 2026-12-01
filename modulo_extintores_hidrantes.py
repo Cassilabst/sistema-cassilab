@@ -350,4 +350,4 @@ def render_controle_extintores(
         "OBSERVAÇÕES": df["observacoes"],
     })
 
-    st.dataframe(
+    st.dataframe(df_exibicao, use_container_width=True, hide_index=True)
