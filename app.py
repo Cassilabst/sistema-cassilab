@@ -4608,28 +4608,18 @@ elif menu == "Checklists":
     )
 
 # ==========================================
-# 16. CONTROLE DE EXTINTORES
+# CONTROLE DE EXTINTORES
 # ==========================================
 elif menu == "Controle de Extintores":
-    empresas_raw = get_empresas() if callable(get_empresas) else []
-    lista_empresas_ext = []
-
-    for emp in empresas_raw:
-        if isinstance(emp, dict):
-            emp_id = str(emp.get("id") or emp.get("cnpj") or emp.get("codigo") or emp.get("nome", ""))
-            emp_nome = str(emp.get("nome") or emp.get("razao_social") or emp_id)
-        else:
-            emp_id = str(emp)
-            emp_nome = str(emp)
-        if emp_id:
-            lista_empresas_ext.append({"id": emp_id, "nome": emp_nome})
-
-    perfil_ext = "admin" if is_admin else "cliente"
-    emp_id_usuario = str(emp_usuario) if emp_usuario is not None else None
+    empresa_selecionada_menu = (
+        emp_usuario
+        or st.session_state.get("empresa_selecionada")
+        or st.session_state.get("empresa_ativa")
+        or st.session_state.get("filtro_empresa")
+    )
 
     render_controle_extintores(
-        perfil_usuario=perfil_ext,
-        empresa_usuario_id=emp_id_usuario,
-        lista_empresas=lista_empresas_ext,
+        perfil_usuario="admin" if is_admin else "cliente",
+        empresa_usuario_id=str(empresa_selecionada_menu) if empresa_selecionada_menu else None,
         db_path=DB_NAME,
     )
