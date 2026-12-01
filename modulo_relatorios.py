@@ -4,6 +4,15 @@ import pandas as pd
 from datetime import datetime
 import streamlit.components.v1 as components
 
+from modulo_extintores_hidrantes import (
+    calcular_status_recarga,
+    calcular_status_teste_hidrostatico,
+    formatar_indicador_status,
+    init_extintores_db,
+    padronizar_carga,
+)
+
+
 def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
     if not empresa_nome or empresa_nome == "Todas as Empresas":
         return "Consolidado Geral / Múltiplas Empresas", ""
@@ -37,6 +46,59 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
     finally:
         conn.close()
     return cnpj, logo_b64
+
+
+def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
+    try:
+        init_extintores_db(DB_NAME)
+        df_ext = pd.read_sql("SELECT * FROM extintores ORDER BY num ASC", conn)
+    except Exception:
+        return pd.DataFrame()
+
+    if df_ext.empty:
+        return pd.DataFrame()
+
+    alvo = ""
+    if is_admin and empresa_filtro != "Todas as Empresas":
+        alvo = str(empresa_filtro).strip().lower()
+    elif not is_admin and emp_usuario:
+        alvo = str(emp_usuario).strip().lower()
+
+    if alvo:
+        cols_emp = [c for c in ["empresa_id", "empresa"] if c in df_ext.columns]
+        if cols_emp:
+            mascara = pd.Series(False, index=df_ext.index)
+            for col in cols_emp:
+                mascara = mascara | (df_ext[col].astype(str).str.strip().str.lower() == alvo)
+            df_ext = df_ext[mascara]
+
+    if df_ext.empty:
+        return pd.DataFrame()
+
+    df_ext = df_ext.sort_values(by=["num", "id"], ascending=True)
+    linhas = []
+    for _, row in df_ext.iterrows():
+        prox_rec = str(row.get("proxima_recarga") or "")
+        prox_th = str(row.get("data_proximo_teste_hidrostatico") or "")
+        st_rec = formatar_indicador_status(calcular_status_recarga(prox_rec))
+        st_th = formatar_indicador_status(calcular_status_teste_hidrostatico(prox_th))
+
+        linhas.append({
+            "NÚM": row.get("num"),
+            "LOCAL DO EXTINTOR": row.get("local_extintor") or "",
+            "TIPO DE EXTINTOR/MANGUEIRAS": row.get("tipo_extintor") or "",
+            "CARGA": padronizar_carga(str(row.get("carga") or "")),
+            "DATA DA RECARGA": row.get("data_recarga") or "",
+            "VALIDADE DA RECARGA": st_rec,
+            "PRÓXIMA RECARGA": prox_rec,
+            "DATA DO ÚLTIMO TESTE HIDROSTÁTICO": row.get("data_ultimo_teste_hidrostatico") or "",
+            "STATUS DO TESTE HIDROSTÁTICO": st_th,
+            "DATA DO PRÓXIMO TESTE HIDROSTÁTICO": prox_th,
+            "OBSERVAÇÕES": row.get("observacoes") or "",
+        })
+
+    return pd.DataFrame(linhas)
+
 
 def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func, formatar_colunas_func, adicionar_numeracao_func):
     st.markdown("""
@@ -170,6 +232,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
     show_epi = c_chk2.checkbox("EPIs", value=False)
     show_doc = c_chk3.checkbox("Documentos", value=False)
     show_serv = c_chk3.checkbox("Serviços", value=True)
+    show_ext = c_chk3.checkbox("Extintores e Mangueiras", value=False)
     show_abs = c_chk4.checkbox("Absenteísmo", value=True)
     show_aniv = c_chk4.checkbox("🎂 Aniversariantes do Mês", value=True)
 
@@ -201,121 +264,4 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
                 </div>
                 <div>{logo_rel_html}</div>
             </div>
-            <hr style="border: 1px solid #000000; margin-top: 12px; margin-bottom: 20px;"/>
-        </div>
-    """, unsafe_allow_html=True)
-
-    conn = sqlite3.connect(DB_NAME, timeout=10.0)
-    try:
-        df_funcs = pd.read_sql("SELECT * FROM base_funcionarios", conn)
-        df_exames = pd.read_sql("SELECT * FROM exames", conn)
-        df_trein = pd.read_sql("SELECT * FROM treinamentos", conn)
-        df_epis = pd.read_sql("SELECT * FROM epis", conn)
-        df_docs = pd.read_sql("SELECT * FROM documentos", conn)
-        df_serv = pd.read_sql("SELECT * FROM servicos_realizados", conn)
-        df_abs = pd.read_sql("SELECT * FROM absenteismo", conn)
-    except:
-        df_funcs, df_exames, df_trein, df_epis, df_docs, df_serv, df_abs = pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
-    conn.close()
-
-    # Filtragem por empresa
-    if is_admin and empresa_filtro != "Todas as Empresas":
-        emp_lower = str(empresa_filtro).strip().lower()
-        if not df_funcs.empty and "empresa" in df_funcs.columns: df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_exames.empty and "empresa" in df_exames.columns: df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_trein.empty and "empresa" in df_trein.columns: df_trein = df_trein[df_trein["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_epis.empty and "empresa" in df_epis.columns: df_epis = df_epis[df_epis["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_docs.empty and "empresa" in df_docs.columns: df_docs = df_docs[df_docs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_serv.empty and "empresa" in df_serv.columns: df_serv = df_serv[df_serv["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_abs.empty and "empresa" in df_abs.columns: df_abs = df_abs[df_abs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-    elif not is_admin:
-        emp_lower = str(emp_usuario).strip().lower()
-        if not df_funcs.empty and "empresa" in df_funcs.columns: df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_exames.empty and "empresa" in df_exames.columns: df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_trein.empty and "empresa" in df_trein.columns: df_trein = df_trein[df_trein["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_epis.empty and "empresa" in df_epis.columns: df_epis = df_epis[df_epis["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_docs.empty and "empresa" in df_docs.columns: df_docs = df_docs[df_docs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_serv.empty and "empresa" in df_serv.columns: df_serv = df_serv[df_serv["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-        if not df_abs.empty and "empresa" in df_abs.columns: df_abs = df_abs[df_abs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
-
-    # Ordenação alfabética
-    if not df_funcs.empty and "funcionario" in df_funcs.columns: df_funcs = df_funcs.sort_values(by="funcionario", ascending=True)
-    if not df_exames.empty and "funcionario" in df_exames.columns: df_exames = df_exames.sort_values(by="funcionario", ascending=True)
-    if not df_trein.empty and "funcionario" in df_trein.columns: df_trein = df_trein.sort_values(by="funcionario", ascending=True)
-    if not df_epis.empty and "funcionario" in df_epis.columns: df_epis = df_epis.sort_values(by="funcionario", ascending=True)
-    if not df_docs.empty and "documento" in df_docs.columns: df_docs = df_docs.sort_values(by="documento", ascending=True)
-    if not df_serv.empty and "servico" in df_serv.columns: df_serv = df_serv.sort_values(by="servico", ascending=True)
-    if not df_abs.empty and "nome" in df_abs.columns: df_abs = df_abs.sort_values(by="nome", ascending=True)
-
-    # Preparar dados de aniversariantes estritamente do MÊS CORRENTE
-    df_aniversariantes = pd.DataFrame()
-    if not df_funcs.empty and "data_nascimento" in df_funcs.columns:
-        mes_atual = datetime.now().month
-        lista_aniv = []
-        for _, row in df_funcs.iterrows():
-            dt_nasc = str(row.get("data_nascimento", "")).strip()
-            if dt_nasc and dt_nasc not in ("nan", "None", ""):
-                try:
-                    partes = dt_nasc.split("/")
-                    if len(partes) >= 2:
-                        dia = int(partes[0])
-                        mes = int(partes[1])
-                        if mes == mes_atual:
-                            lista_aniv.append({
-                                "empresa": row.get("empresa", ""),
-                                "funcionario": row.get("funcionario", ""),
-                                "cargo": row.get("cargo", ""),
-                                "data": dt_nasc,
-                                "_dia": dia
-                            })
-                except:
-                    continue
-        if lista_aniv:
-            df_aniversariantes = pd.DataFrame(lista_aniv)
-            df_aniversariantes = df_aniversariantes.sort_values(by=["_dia"]).drop(columns=["_dia"])
-
-    def renderizar_tabela_html(df, titulo, csv_nome):
-        st.subheader(titulo)
-        if not df.empty:
-            df_view = adicionar_numeracao_func_local(formatar_colunas_func(df))
-            html_tabela = df_view.to_html(classes='tabela-relatorio', index=False, escape=False)
-            st.markdown(f'<div class="tabela-container">{html_tabela}</div>', unsafe_allow_html=True)
-            csv_data = df_view.to_csv(index=False).encode('utf-8')
-            st.download_button(f"📥 Baixar {titulo} (CSV)", data=csv_data, file_name=csv_nome, mime="text/csv", key=f"dl_{csv_nome}")
-        else:
-            st.info(f"Nenhum registro encontrado para {titulo.lower()}.")
-        st.markdown("---")
-
-    def renderizar_aniversariantes_estilo(df):
-        st.subheader("🎂 Aniversariantes do Mês")
-        if not df.empty:
-            empresas_unicas = df["empresa"].unique()
-            for emp in empresas_unicas:
-                st.markdown(f"#### 🏢 {emp}")
-                funcs_emp = df[df["empresa"] == emp]
-                for _, f in funcs_emp.iterrows():
-                    cargo_txt = f" — *{f['cargo']}*" if f["cargo"] else ""
-                    st.markdown(f"* **{f['data'][:5]}** — **{f['funcionario']}**{cargo_txt}")
-                st.markdown("")
-            
-            csv_data = df.to_csv(index=False).encode('utf-8')
-            st.download_button("📥 Baixar Relatório de Aniversariantes (CSV)", data=csv_data, file_name="relatorio_aniversariantes_mes.csv", mime="text/csv", key="dl_aniv_mes")
-        else:
-            st.info("Nenhum aniversariante registrado para este mês.")
-        st.markdown("---")
-
-    if show_funcs: renderizar_tabela_html(df_funcs, "👥 Relatório de Funcionários", "relatorio_funcionarios.csv")
-    if show_ex: renderizar_tabela_html(df_exames, "🩺 Relatório de Exames Ocupacionais", "relatorio_exames.csv")
-    if show_tr: renderizar_tabela_html(df_trein, "📚 Relatório de Treinamentos", "relatorio_treinamentos.csv")
-    if show_epi: renderizar_tabela_html(df_epis, "🦺 Relatório de EPIs", "relatorio_epis.csv")
-    if show_doc: renderizar_tabela_html(df_docs, "📄 Relatório de Documentos", "relatorio_documentos.csv")
-    if show_serv: renderizar_tabela_html(df_serv, "🛠️ Relatório de Serviços Realizados", "relatorio_servicos.csv")
-    if show_abs: renderizar_tabela_html(df_abs, "📊 Relatório de Absenteísmo", "relatorio_absenteismo.csv")
-    if show_aniv: renderizar_aniversariantes_estilo(df_aniversariantes)
-
-def adicionar_numeracao_func_local(df):
-    if df is None or df.empty: return df
-    df = df.copy()
-    if "Nº" in df.columns: df = df.drop(columns=["Nº"])
-    df.insert(0, "Nº", range(1, len(df) + 1))
-    return df
+            <hr style="border: 1px solid #000000; margin-top: 12px; margin-bottom
