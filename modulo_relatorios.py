@@ -48,72 +48,23 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
     return cnpj, logo_b64
 
 
+import os
+
 def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
+    st.write("DEBUG DB_NAME:", DB_NAME, "| existe:", os.path.exists(DB_NAME))
+    st.write("DEBUG /data existe:", os.path.exists("/data"))
     try:
         init_extintores_db(DB_NAME)
-
-        nome_alvo = ""
-        if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
-            nome_alvo = " ".join(str(empresa_filtro).strip().lower().split())
-        elif not is_admin and emp_usuario and str(emp_usuario).strip().lower() != "todas":
-            nome_alvo = " ".join(str(emp_usuario).strip().lower().split())
-
         conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
         try:
-            df_todos = pd.read_sql("SELECT * FROM extintores", conn_emp)
+            df_todos = pd.read_sql("SELECT id, empresa_id, num, local_extintor FROM extintores ORDER BY id ASC", conn_emp)
+            st.write("DEBUG total linhas em extintores:", len(df_todos))
+            st.dataframe(df_todos, use_container_width=True, hide_index=True)
         finally:
             conn_emp.close()
-
-        if df_todos is None or df_todos.empty:
-            return pd.DataFrame()
-
-        if nome_alvo and "empresa_id" in df_todos.columns:
-            emp_col = (
-                df_todos["empresa_id"]
-                .fillna("")
-                .astype(str)
-                .str.strip()
-                .str.lower()
-                .apply(lambda s: " ".join(s.split()))
-            )
-            df_ext = df_todos[emp_col == nome_alvo]
-        else:
-            df_ext = df_todos
-
-    except Exception:
-        return pd.DataFrame()
-
-    if df_ext is None or df_ext.empty:
-        return pd.DataFrame()
-
-    if "num" in df_ext.columns:
-        df_ext = df_ext.sort_values(
-            by=["num", "id"] if "id" in df_ext.columns else ["num"],
-            ascending=True,
-        )
-
-    linhas = []
-    for _, row in df_ext.iterrows():
-        prox_rec = "" if pd.isna(row.get("proxima_recarga")) else str(row.get("proxima_recarga") or "").strip()
-        prox_th = "" if pd.isna(row.get("data_proximo_teste_hidrostatico")) else str(row.get("data_proximo_teste_hidrostatico") or "").strip()
-        st_rec = formatar_indicador_status(calcular_status_recarga(prox_rec))
-        st_th = formatar_indicador_status(calcular_status_teste_hidrostatico(prox_th))
-
-        linhas.append({
-            "NÚM": row.get("num"),
-            "LOCAL DO EXTINTOR": "" if pd.isna(row.get("local_extintor")) else str(row.get("local_extintor") or ""),
-            "TIPO DE EXTINTOR/MANGUEIRAS": "" if pd.isna(row.get("tipo_extintor")) else str(row.get("tipo_extintor") or ""),
-            "CARGA": padronizar_carga("" if pd.isna(row.get("carga")) else str(row.get("carga") or "")),
-            "DATA DA RECARGA": "" if pd.isna(row.get("data_recarga")) else str(row.get("data_recarga") or ""),
-            "VALIDADE DA RECARGA": st_rec,
-            "PRÓXIMA RECARGA": prox_rec,
-            "DATA DO ÚLTIMO TESTE HIDROSTÁTICO": "" if pd.isna(row.get("data_ultimo_teste_hidrostatico")) else str(row.get("data_ultimo_teste_hidrostatico") or ""),
-            "STATUS DO TESTE HIDROSTÁTICO": st_th,
-            "DATA DO PRÓXIMO TESTE HIDROSTÁTICO": prox_th,
-            "OBSERVAÇÕES": "" if pd.isna(row.get("observacoes")) else str(row.get("observacoes") or ""),
-        })
-
-    return pd.DataFrame(linhas)
+    except Exception as e:
+        st.write("DEBUG erro:", e)
+    return pd.DataFrame()
 
 
 def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func, formatar_colunas_func, adicionar_numeracao_func):
