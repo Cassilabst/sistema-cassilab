@@ -6,7 +6,7 @@ import requests
 import smtplib
 from email.mime.text import MIMEText
 import streamlit as st
-import json  # <--- ADICIONE ESTA LINHA AQUI
+import json
 import sqlalchemy
 from sqlalchemy import create_engine, text
 import sqlite3 as sqlite_original
@@ -17,6 +17,7 @@ import os
 import shutil
 from normas import renderizar_aba_normas
 from modulo_checklist import renderizar_modulo_checklist
+from modulo_extintores_hidrantes import render_controle_extintores
 
 # --- CONFIGURAÇÃO PARA RENDER COM SQLITE LOCAL PERSISTENTE ---
 if os.path.exists("/data"):
@@ -2499,6 +2500,7 @@ if st.session_state.get("is_admin", False):
         "Exames Ocupacionais",
         "Controle de Absenteísmo",
         "Controle de EPIs",
+        "Controle de Extintores",
         "Controle de Documentos",
         "Alterar Senha",
         "Serviços Realizados",
@@ -2518,6 +2520,7 @@ else:
         "Exames Ocupacionais",
         "Controle de Absenteísmo",
         "Controle de EPIs",
+        "Controle de Extintores",
         "Controle de Documentos",
         "Alterar Senha",
         "Relatórios Consolidados",
@@ -4602,4 +4605,31 @@ elif menu == "Checklists":
     renderizar_modulo_checklist(
         DB_NAME,
         registrar_log if "registrar_log" in globals() else None,
+    )
+
+# ==========================================
+# 16. CONTROLE DE EXTINTORES
+# ==========================================
+elif menu == "Controle de Extintores":
+    empresas_raw = get_empresas() if callable(get_empresas) else []
+    lista_empresas_ext = []
+
+    for emp in empresas_raw:
+        if isinstance(emp, dict):
+            emp_id = str(emp.get("id") or emp.get("cnpj") or emp.get("codigo") or emp.get("nome", ""))
+            emp_nome = str(emp.get("nome") or emp.get("razao_social") or emp_id)
+        else:
+            emp_id = str(emp)
+            emp_nome = str(emp)
+        if emp_id:
+            lista_empresas_ext.append({"id": emp_id, "nome": emp_nome})
+
+    perfil_ext = "admin" if is_admin else "cliente"
+    emp_id_usuario = str(emp_usuario) if emp_usuario is not None else None
+
+    render_controle_extintores(
+        perfil_usuario=perfil_ext,
+        empresa_usuario_id=emp_id_usuario,
+        lista_empresas=lista_empresas_ext,
+        db_path=DB_NAME,
     )
