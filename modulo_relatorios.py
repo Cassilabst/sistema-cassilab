@@ -49,72 +49,67 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
 
 
 def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
-    conn_leitura = None
+    from modulo_extintores_hidrantes import listar_extintores_por_empresa
+
     try:
         init_extintores_db(DB_NAME)
-        conn_leitura = sqlite3.connect(DB_NAME, timeout=10.0)
-        cursor = conn_leitura.cursor()
-
-        # Descobre o empresa_id (ex: CNPJ) a partir do nome da empresa, se existir
-        empresa_id_alvo = None
         nome_alvo = ""
         if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
             nome_alvo = " ".join(str(empresa_filtro).strip().lower().split())
         elif not is_admin and emp_usuario:
             nome_alvo = " ".join(str(emp_usuario).strip().lower().split())
 
-        if nome_alvo:
-            for tabela in ["empresas", "clientes", "cad_empresas", "base_empresas"]:
-                try:
-                    cursor.execute(f"SELECT * FROM {tabela}")
-                    rows = cursor.fetchall()
-                    cols = [d[0].lower() for d in cursor.description]
-                    idx_nome = next((i for i, c in enumerate(cols) if any(k in c for k in ["nome", "razao", "empresa"])), None)
-                    idx_id = next((i for i, c in enumerate(cols) if c in ["id", "empresa_id", "cnpj"]), None)
-                    if idx_nome is not None:
-                        for r in rows:
-                            nome_tab = " ".join(str(r[idx_nome] or "").strip().lower().split())
-                            if nome_tab == nome_alvo:
-                                if idx_id is not None and r[idx_id]:
-                                    empresa_id_alvo = str(r[idx_id]).strip()
-                                break
-                    if empresa_id_alvo:
-                        break
-                except Exception:
-                    continue
+        if not nome_alvo:
+            conn_tmp = sqlite3.connect(DB_NAME, timeout=10.0)
+            try:
+                df_ext = pd.read_sql("SELECT * FROM extintores", conn_tmp)
+            finally:
+                conn_tmp.close()
+        else:
+            candidatos_id = set()
+            conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
+            try:
+                cur = conn_emp.cursor()
+                for tabela in ["empresas", "clientes", "cad_empresas", "base_empresas"]:
+                    try:
+                        cur.execute(f"SELECT * FROM {tabela}")
+                        rows = cur.fetchall()
+                        cols = [d[0].lower() for d in cur.description]
+                        idx_nome = next((i for i, c in enumerate(cols) if any(k in c for k in ["nome", "razao", "empresa"])), None)
+                        if idx_nome is not None:
+                            for r in rows:
+                                n_tab = " ".join(str(r[idx_nome] or "").strip().lower().split())
+                                if n_tab == nome_alvo:
+                                    for val in r:
+                                        if val is not None and str(val).strip():
+                                            candidatos_id.add(str(val).strip())
+                    except Exception:
+                        continue
+                candidatos_id.add(str(empresa_filtro or emp_usuario or "").strip())
 
-        df_ext = pd.read_sql("SELECT * FROM extintores", conn_leitura)
+                lista_regs = []
+                vistos_ids = set()
+                for cid in candidatos_id:
+                    if not cid:
+                        continue
+                    for reg in listar_extintores_por_empresa(cid, db_path=DB_NAME):
+                        rid = reg.get("id")
+                        if rid not in vistos_ids:
+                            vistos_ids.add(rid)
+                            lista_regs.append(reg)
+
+                if lista_regs:
+                    df_ext = pd.DataFrame(lista_regs)
+                else:
+                    df_ext = pd.read_sql("SELECT * FROM extintores", conn_emp)
+                    if "empresa_id" in df_ext.columns:
+                        df_ext = df_ext[df_ext["empresa_id"].astype(str).str.strip().str.lower().isin({c.lower() for c in candidatos_id})]
+            finally:
+                conn_emp.close()
     except Exception:
         return pd.DataFrame()
-    finally:
-        if conn_leitura is not None:
-            conn_leitura.close()
 
     if df_ext is None or df_ext.empty:
-        return pd.DataFrame()
-
-    if nome_alvo:
-        mascara = pd.Series(False, index=df_ext.index)
-        if empresa_id_alvo and "empresa_id" in df_ext.columns:
-            ids_serie = df_ext["empresa_id"].fillna("").astype(str).str.strip().str.lower()
-            mascara = mascara | (ids_serie == empresa_id_alvo.lower())
-
-        for col in ["empresa_id", "empresa"]:
-            if col in df_ext.columns:
-                vals_serie = (
-                    df_ext[col]
-                    .fillna("")
-                    .astype(str)
-                    .str.strip()
-                    .str.lower()
-                    .apply(lambda s: " ".join(s.split()))
-                )
-                mascara = mascara | (vals_serie == nome_alvo)
-
-        if mascara.any():
-            df_ext = df_ext[mascara]
-
-    if df_ext.empty:
         return pd.DataFrame()
 
     if "num" in df_ext.columns:
