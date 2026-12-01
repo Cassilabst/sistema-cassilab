@@ -148,6 +148,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
             [data-testid="stToolbar"],
             [data-testid="stDecoration"],
             [data-testid="stCaptionContainer"],
+            [data-testid="stDownloadButton"],
+            .stDownloadButton,
             .stButton,
             .stCheckbox,
             .stSelectbox,
@@ -156,7 +158,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
             div[data-testid="stIFrame"],
             .print-hide,
             h1,
-            label {
+            label,
+            hr {
                 display: none !important;
                 visibility: hidden !important;
                 height: 0 !important;
@@ -194,7 +197,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
                 width: 100% !important;
                 height: auto !important;
                 display: block !important;
-                margin-bottom: 25px !important;
+                margin-bottom: 20px !important;
             }
             .tabela-relatorio {
                 width: 100% !important;
