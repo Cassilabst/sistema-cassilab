@@ -138,8 +138,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         }
 
         @media print {
-            @page { size: A4 landscape; margin: 8mm; }
-
+            @page { size: A4 landscape; margin: 10mm; }
+            
             section[data-testid="stSidebar"],
             div[data-testid="stSidebar"],
             header,
@@ -147,9 +147,6 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
             [data-testid="stHeader"],
             [data-testid="stToolbar"],
             [data-testid="stDecoration"],
-            [data-testid="stCaptionContainer"],
-            [data-testid="stDownloadButton"],
-            .stDownloadButton,
             .stButton,
             .stCheckbox,
             .stSelectbox,
@@ -158,8 +155,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
             div[data-testid="stIFrame"],
             .print-hide,
             h1,
-            label,
-            hr {
+            label {
                 display: none !important;
                 visibility: hidden !important;
                 height: 0 !important;
@@ -170,21 +166,19 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
                 border: none !important;
             }
 
-            body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"] {
+            body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
                 background-color: #ffffff !important;
                 color: #000000 !important;
                 width: 100% !important;
-                margin-top: 0 !important;
-                padding-top: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
 
             .print-header {
                 display: block !important;
-                margin-top: 0 !important;
-                margin-bottom: 14px !important;
-                padding-top: 0 !important;
+                margin-bottom: 20px !important;
                 font-family: Arial, sans-serif !important;
                 color: #000000 !important;
             }
@@ -197,7 +191,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
                 width: 100% !important;
                 height: auto !important;
                 display: block !important;
-                margin-bottom: 20px !important;
+                margin-bottom: 25px !important;
             }
             .tabela-relatorio {
                 width: 100% !important;
@@ -267,10 +261,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     if is_admin:
         empresa_filtro = emp_global_ativa if emp_global_ativa else "Todas as Empresas"
-        st.markdown(
-            f'<div class="print-hide" style="font-size: 0.875rem; color: #6c757d;">🏢 Relatório exibindo: <b>{empresa_filtro}</b> (definido em Empresa Ativa Global)</div>',
-            unsafe_allow_html=True,
-        )
+        st.caption(f"🏢 Relatório exibindo: **{empresa_filtro}** (definido em Empresa Ativa Global)")
     else:
         empresa_filtro = emp_usuario
 
