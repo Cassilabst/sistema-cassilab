@@ -58,14 +58,12 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
     if df_ext is None or df_ext.empty:
         return pd.DataFrame()
 
-    total_registros = len(df_ext)
     alvo = ""
     if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
         alvo = " ".join(str(empresa_filtro).strip().lower().split())
     elif not is_admin and emp_usuario:
         alvo = " ".join(str(emp_usuario).strip().lower().split())
 
-    filtro_aplicado = False
     if alvo:
         cols_emp = [c for c in ["empresa_id", "empresa"] if c in df_ext.columns]
         if cols_emp:
@@ -83,12 +81,6 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
             df_filtrado = df_ext[mascara]
             if not df_filtrado.empty:
                 df_ext = df_filtrado
-                filtro_aplicado = True
-
-    if not filtro_aplicado and alvo:
-        st.caption(
-            f"ℹ️ Exibindo todos os {total_registros} item(ns) cadastrados em extintores/mangueiras (nenhum registro com identificador exato '{empresa_filtro}')."
-        )
 
     if "num" in df_ext.columns:
         df_ext = df_ext.sort_values(
@@ -246,15 +238,15 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     st.markdown('<p style="font-weight: bold; margin-bottom: 5px;" class="print-hide">Selecione os relatórios que deseja visualizar:</p>', unsafe_allow_html=True)
     c_chk1, c_chk2, c_chk3, c_chk4 = st.columns(4)
-    show_funcs = c_chk1.checkbox("Funcionários", value=True)
-    show_ex = c_chk1.checkbox("Exames", value=True)
-    show_tr = c_chk2.checkbox("Treinamentos", value=True)
-    show_epi = c_chk2.checkbox("EPIs", value=False)
-    show_doc = c_chk3.checkbox("Documentos", value=False)
-    show_serv = c_chk3.checkbox("Serviços", value=True)
-    show_ext = c_chk3.checkbox("Extintores e Mangueiras", value=False)
-    show_abs = c_chk4.checkbox("Absenteísmo", value=True)
-    show_aniv = c_chk4.checkbox("🎂 Aniversariantes do Mês", value=True)
+    show_funcs = c_chk1.checkbox("Funcionários", value=False, key="chk_rel_funcs")
+    show_ex = c_chk1.checkbox("Exames", value=False, key="chk_rel_exames")
+    show_tr = c_chk2.checkbox("Treinamentos", value=False, key="chk_rel_trein")
+    show_epi = c_chk2.checkbox("EPIs", value=False, key="chk_rel_epis")
+    show_doc = c_chk3.checkbox("Documentos", value=False, key="chk_rel_docs")
+    show_serv = c_chk3.checkbox("Serviços", value=False, key="chk_rel_serv")
+    show_ext = c_chk3.checkbox("Extintores e Mangueiras", value=False, key="chk_rel_ext")
+    show_abs = c_chk4.checkbox("Absenteísmo", value=False, key="chk_rel_abs")
+    show_aniv = c_chk4.checkbox("🎂 Aniversariantes do Mês", value=False, key="chk_rel_aniv")
 
     empresa_global = str(st.session_state.get("empresa_global", "")).strip()
     emp_global_ativa = empresa_global if empresa_global and empresa_global != "Todas" else ""
