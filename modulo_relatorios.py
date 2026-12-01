@@ -92,18 +92,19 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
             df_todas = df_todos[emp_norm == "todas"].copy()
 
             if not df_empresa.empty and not df_todas.empty:
-                chaves_emp = set(
-                    zip(
-                        df_empresa.get("num", pd.Series(dtype=str)).fillna("").astype(str).str.strip(),
-                        df_empresa.get("local_extintor", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower(),
+                def _chave_extintor(df_sub):
+                    return list(
+                        zip(
+                            df_sub.get("id", pd.Series(dtype=str)).fillna("").astype(str).str.strip(),
+                            df_sub.get("num", pd.Series(dtype=str)).fillna("").astype(str).str.strip(),
+                            df_sub.get("local_extintor", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower(),
+                            df_sub.get("tipo_extintor", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower(),
+                            df_sub.get("carga", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower(),
+                        )
                     )
-                )
-                chaves_todas = list(
-                    zip(
-                        df_todas.get("num", pd.Series(dtype=str)).fillna("").astype(str).str.strip(),
-                        df_todas.get("local_extintor", pd.Series(dtype=str)).fillna("").astype(str).str.strip().str.lower(),
-                    )
-                )
+
+                chaves_emp = set(_chave_extintor(df_empresa))
+                chaves_todas = _chave_extintor(df_todas)
                 df_todas = df_todas[[ch not in chaves_emp for ch in chaves_todas]]
                 df_ext = pd.concat([df_empresa, df_todas], ignore_index=True)
             elif not df_empresa.empty:
