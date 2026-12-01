@@ -54,6 +54,16 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
     try:
         init_extintores_db(DB_NAME)
 
+        if not st.session_state.get("_limpou_extintor_id_1", False):
+            conn_limpeza = sqlite3.connect(DB_NAME, timeout=10.0)
+            try:
+                cur_limpeza = conn_limpeza.cursor()
+                cur_limpeza.execute("DELETE FROM extintores WHERE id = ?", (1,))
+                conn_limpeza.commit()
+            finally:
+                conn_limpeza.close()
+            st.session_state["_limpou_extintor_id_1"] = True
+
         nome_alvo = ""
         if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
             nome_alvo = " ".join(str(empresa_filtro).strip().lower().split())
