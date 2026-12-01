@@ -344,16 +344,26 @@ def renderizar_aba_admin(
         st.subheader("💾 Cópia de Segurança (Backup do Banco de Dados)")
         st.write("Faça o download do arquivo completo da base de dados (`.db`) para guardar no seu computador a qualquer momento.")
 
-        if os.path.exists(DB_NAME):
-            with open(DB_NAME, "rb") as f:
+        caminho_db = DB_NAME if os.path.isabs(DB_NAME) else os.path.abspath(DB_NAME)
+
+        if os.path.exists(caminho_db):
+            try:
+                conn_chk = sqlite3.connect(caminho_db, timeout=10.0)
+                conn_chk.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                conn_chk.close()
+            except Exception:
+                pass
+
+            with open(caminho_db, "rb") as f:
                 bytes_db = f.read()
-        
+
             st.download_button(
                 label="📥 Baixar Banco de Dados Completo (.db)",
                 data=bytes_db,
                 file_name=f"backup_cassilab_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.db",
                 mime="application/octet-stream",
+                key="btn_baixar_backup_db_admin",
                 use_container_width=True
             )
         else:
-            st.warning("⚠️ Arquivo de banco de dados não encontrado no caminho atual.")
+            st.warning(f"⚠️ Arquivo de banco de dados não encontrado em: `{caminho_db}`")
