@@ -49,11 +49,16 @@ def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
 
 
 def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
+    conn_leitura = None
     try:
         init_extintores_db(DB_NAME)
-        df_ext = pd.read_sql("SELECT * FROM extintores", conn)
+        conn_leitura = sqlite3.connect(DB_NAME, timeout=10.0)
+        df_ext = pd.read_sql("SELECT * FROM extintores", conn_leitura)
     except Exception:
         return pd.DataFrame()
+    finally:
+        if conn_leitura is not None:
+            conn_leitura.close()
 
     if df_ext is None or df_ext.empty:
         return pd.DataFrame()
@@ -78,11 +83,10 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
                     .apply(lambda s: " ".join(s.split()))
                 )
                 mascara = mascara | (valores == alvo) | valores.str.contains(alvo, regex=False, na=False)
-            df_filtrado = df_ext[mascara]
-            # Só restringe se encontrar mais de 1 item; se encontrar só 1 mas houver vários na tabela,
-            # mantém todos para não esconder os demais itens por diferença de ID/nome
-            if len(df_filtrado) > 1 or len(df_ext) <= 1:
-                df_ext = df_filtrado
+            df_ext = df_ext[mascara]
+
+    if df_ext.empty:
+        return pd.DataFrame()
 
     if "num" in df_ext.columns:
         df_ext = df_ext.sort_values(
@@ -112,6 +116,7 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
         })
 
     return pd.DataFrame(linhas)
+
 
 def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func, formatar_colunas_func, adicionar_numeracao_func):
     st.markdown("""
@@ -343,9 +348,10 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
             pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(),
             pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
         )
+    finally:
+        conn.close()
 
-    df_ext_rel = _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario)
-    conn.close()
+    df_ext_rel = _carregar_df_extintores_relatorio(DB_NAME, None, empresa_filtro, is_admin, emp_usuario)
 
     # Filtragem por empresa
     if is_admin and empresa_filtro != "Todas as Empresas":
