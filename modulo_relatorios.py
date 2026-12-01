@@ -140,6 +140,8 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
     [data-testid="stHeader"],
     [data-testid="stToolbar"],
     [data-testid="stDecoration"],
+    [data-testid="stDivider"],
+    hr,
     .stButton,
     .stDownloadButton,
     div[data-testid="stDownloadButton"],
@@ -209,7 +211,7 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
 
     .print-header {
         display: block !important;
-        margin-top: 0 !important;
+        margin-top: -16px !important;
         margin-bottom: 8px !important;
         padding-top: 0 !important;
         font-family: Arial, sans-serif !important;
