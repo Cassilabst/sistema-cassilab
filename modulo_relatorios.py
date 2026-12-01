@@ -1,6 +1,55 @@
-def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
-    from modulo_extintores_hidrantes import listar_extintores_por_empresa
+import streamlit as st
+import sqlite3
+import pandas as pd
+from datetime import datetime
+import streamlit.components.v1 as components
 
+from modulo_extintores_hidrantes import (
+    calcular_status_recarga,
+    calcular_status_teste_hidrostatico,
+    formatar_indicador_status,
+    init_extintores_db,
+    listar_extintores_por_empresa,
+    padronizar_carga,
+)
+
+
+def obter_dados_empresa_relatorio(DB_NAME, empresa_nome):
+    if not empresa_nome or empresa_nome == "Todas as Empresas":
+        return "Consolidado Geral / Múltiplas Empresas", ""
+    conn = sqlite3.connect(DB_NAME, timeout=10.0)
+    cnpj = "Não informado"
+    logo_b64 = ""
+    try:
+        cursor = conn.cursor()
+        for tabela in ["empresas", "clientes", "cad_empresas", "base_empresas"]:
+            try:
+                cursor.execute(f"SELECT * FROM {tabela}")
+                rows = cursor.fetchall()
+                col_names = [description[0].lower() for description in cursor.description]
+                name_idx = next((i for i, c in enumerate(col_names) if any(k in c for k in ['nome', 'razao', 'empresa'])), None)
+                cnpj_idx = next((i for i, c in enumerate(col_names) if 'cnpj' in c), None)
+                logo_idx = next((i for i, c in enumerate(col_names) if 'logo' in c), None)
+                if name_idx is not None:
+                    for row in rows:
+                        if str(row[name_idx]).strip().lower() == str(empresa_nome).strip().lower():
+                            if cnpj_idx is not None and row[cnpj_idx]:
+                                cnpj = str(row[cnpj_idx]).strip()
+                            if logo_idx is not None and row[logo_idx]:
+                                logo_b64 = str(row[logo_idx]).strip()
+                            break
+                if cnpj != "Não informado" or logo_b64:
+                    break
+            except Exception:
+                continue
+    except Exception:
+        pass
+    finally:
+        conn.close()
+    return cnpj, logo_b64
+
+
+def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, emp_usuario):
     try:
         init_extintores_db(DB_NAME)
         nome_alvo = ""
@@ -12,12 +61,6 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
         conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
         try:
             df_todos = pd.read_sql("SELECT * FROM extintores", conn_emp)
-            st.write("DEBUG empresa_filtro:", empresa_filtro, "| emp_usuario:", emp_usuario)
-            st.write(
-                "DEBUG empresa_ids no banco:",
-                df_todos["empresa_id"].unique().tolist() if "empresa_id" in df_todos.columns else "sem coluna",
-            )
-            st.write("DEBUG total linhas na tabela extintores:", len(df_todos))
 
             if not nome_alvo:
                 df_ext = df_todos
@@ -40,7 +83,6 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
                     except Exception:
                         continue
                 candidatos_id.add(str(empresa_filtro or emp_usuario or "").strip())
-                st.write("DEBUG candidatos_id:", list(candidatos_id))
 
                 lista_regs = []
                 vistos_ids = set()
@@ -61,8 +103,7 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
                     ] if "empresa_id" in df_todos.columns else df_todos
         finally:
             conn_emp.close()
-    except Exception as e:
-        st.write("DEBUG erro:", e)
+    except Exception:
         return pd.DataFrame()
 
     if df_ext is None or df_ext.empty:
@@ -96,3 +137,263 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
         })
 
     return pd.DataFrame(linhas)
+
+
+def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func, formatar_colunas_func, adicionar_numeracao_func):
+    st.markdown("""
+        <style>
+        .print-header { display: none; }
+        .tabela-container { width: 100%; overflow-x: auto; margin-bottom: 20px; }
+        .tabela-relatorio { width: 100%; border-collapse: collapse; font-family: Arial, sans-serif; font-size: 11px; background-color: #ffffff; }
+        .tabela-relatorio th { background-color: #e9ecef; color: #000000 !important; font-weight: bold; border: 1px solid #444444; padding: 8px; text-align: left; }
+        .tabela-relatorio td { color: #000000 !important; border: 1px solid #bbbbbb; padding: 6px; }
+        .tabela-relatorio tr:nth-child(even) { background-color: #f8f9fa; }
+
+        div.stButton > button {
+            height: 38px !important;
+            padding-top: 0px !important;
+            padding-bottom: 0px !important;
+            margin-top: 0px !important;
+        }
+
+        @media print {
+    @page { size: A4 landscape; margin: 6mm; }
+
+    section[data-testid="stSidebar"],
+    div[data-testid="stSidebar"],
+    header,
+    footer,
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"],
+    [data-testid="stDivider"],
+    hr,
+    .stButton,
+    .stDownloadButton,
+    div[data-testid="stDownloadButton"],
+    .stCheckbox,
+    .stSelectbox,
+    .stAlert,
+    iframe,
+    div[data-testid="stIFrame"],
+    div[data-testid="stImage"],
+    .print-hide,
+    .no-print,
+    label {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+        width: 0 !important;
+        max-height: 0 !important;
+        overflow: hidden !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+    }
+
+    body > * h1,
+    [data-testid="stMain"] > div > div > h1 {
+        display: none !important;
+    }
+
+    body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+        background-color: #ffffff !important;
+        color: #000000 !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    [data-testid="stMainBlockContainer"],
+    .block-container {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+    }
+
+    [data-testid="stVerticalBlock"],
+    [data-testid="stHorizontalBlock"],
+    [data-testid="stElementContainer"],
+    .element-container,
+    .stMarkdown {
+        gap: 0 !important;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        min-height: 0 !important;
+    }
+
+    [data-testid="stElementContainer"]:empty,
+    .element-container:empty,
+    .stMarkdown:empty,
+    div:empty {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .print-header {
+        display: block !important;
+        margin-top: -16px !important;
+        margin-bottom: 8px !important;
+        padding-top: 0 !important;
+        font-family: Arial, sans-serif !important;
+        color: #000000 !important;
+    }
+    .print-header h1,
+    .print-header h2,
+    .print-header p {
+        color: #000000 !important;
+        margin-top: 0 !important;
+    }
+
+    .tabela-container {
+        overflow: visible !important;
+        width: 100% !important;
+        height: auto !important;
+        display: block !important;
+        margin-bottom: 12px !important;
+    }
+    .tabela-relatorio {
+        width: 100% !important;
+        background-color: #ffffff !important;
+    }
+    .tabela-relatorio tr {
+        page-break-inside: avoid;
+        page-break-after: auto;
+    }
+    .tabela-relatorio th {
+        background-color: #cccccc !important;
+        color: #000000 !important;
+        font-weight: bold !important;
+        border: 1px solid #000000 !important;
+        padding: 8px !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .tabela-relatorio td {
+        color: #000000 !important;
+        background-color: #ffffff !important;
+        border: 1px solid #000000 !important;
+        padding: 6px !important;
+        font-weight: 500 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+        </style>
+    """, unsafe_allow_html=True)
+
+    col_h1, col_h2, col_h3 = st.columns([0.5, 0.25, 0.25])
+    with col_h1: st.title("📈 Relatórios Consolidados")
+    with col_h2:
+        components.html("""
+            <div style="font-family: Source Sans Pro, sans-serif; margin: 0; padding-top: 5px;">
+                <button onclick="parent.window.print();" style="
+                    display: inline-flex; align-items: center; justify-content: center;
+                    background-color: rgb(255, 255, 255); color: rgb(49, 51, 63);
+                    border: 1px solid rgb(230, 234, 241); padding: 0px 0.75rem;
+                    border-radius: 0.5rem; font-weight: 400; font-size: 14px;
+                    cursor: pointer; width: 100%; height: 38px; font-family: inherit;
+                    box-shadow: rgba(0, 0, 0, 0.05) 0px 1px 2px 0px;
+                ">
+                    🖨️ Imprimir Relatórios
+                </button>
+            </div>
+        """, height=44)
+    with col_h3:
+        st.markdown("<div style='height: 5px;'></div>", unsafe_allow_html=True)
+        if st.button("🔄 Atualizar Aba", key="btn_atualizar_rel", use_container_width=True): st.rerun()
+
+    st.markdown('<p style="font-weight: bold; margin-bottom: 5px;" class="print-hide">Selecione os relatórios que deseja visualizar:</p>', unsafe_allow_html=True)
+    c_chk1, c_chk2, c_chk3, c_chk4 = st.columns(4)
+    show_funcs = c_chk1.checkbox("Funcionários", value=False, key="chk_rel_funcs")
+    show_ex = c_chk1.checkbox("Exames", value=False, key="chk_rel_exames")
+    show_tr = c_chk2.checkbox("Treinamentos", value=False, key="chk_rel_trein")
+    show_epi = c_chk2.checkbox("EPIs", value=False, key="chk_rel_epis")
+    show_doc = c_chk3.checkbox("Documentos", value=False, key="chk_rel_docs")
+    show_serv = c_chk3.checkbox("Serviços", value=False, key="chk_rel_serv")
+    show_ext = c_chk3.checkbox("Extintores e Mangueiras", value=False, key="chk_rel_ext")
+    show_abs = c_chk4.checkbox("Absenteísmo", value=False, key="chk_rel_abs")
+    show_aniv = c_chk4.checkbox("🎂 Aniversariantes do Mês", value=False, key="chk_rel_aniv")
+
+    empresa_global = str(st.session_state.get("empresa_global", "")).strip()
+    emp_global_ativa = empresa_global if empresa_global and empresa_global != "Todas" else ""
+
+    if is_admin:
+        empresa_filtro = emp_global_ativa if emp_global_ativa else "Todas as Empresas"
+        st.markdown(
+            f'<div class="print-hide" style="font-size: 0.85rem; color: #666; margin-top: -8px; margin-bottom: 8px;">🏢 Relatório exibindo: <strong>{empresa_filtro}</strong> (definido em Empresa Ativa Global)</div>',
+            unsafe_allow_html=True
+        )
+    else:
+        empresa_filtro = emp_usuario
+
+    st.markdown("---")
+
+    cnpj_empresa_atual, logo_empresa_b64 = obter_dados_empresa_relatorio(DB_NAME, empresa_filtro)
+    if logo_empresa_b64:
+        src_logo_rel = logo_empresa_b64 if logo_empresa_b64.startswith("data:") else f"data:image/png;base64,{logo_empresa_b64}"
+        logo_rel_html = f'<img src="{src_logo_rel}" style="max-height: 60px; max-width: 170px; object-fit: contain;" />'
+    else:
+        logo_rel_html = ""
+
+    st.markdown(f"""
+        <div class="print-header">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px;">
+                <div>
+                    <h2 style="margin:0; font-size:18pt; color:#000000;">Cassilab - Gestão em SST</h2>
+                    <p style="margin:6px 0 2px 0; font-size:12pt; color:#000000;"><b>Empresa:</b> {empresa_filtro}</p>
+                    <p style="margin:0; font-size:12pt; color:#000000;"><b>CNPJ:</b> {cnpj_empresa_atual}</p>
+                </div>
+                <div>{logo_rel_html}</div>
+            </div>
+            <hr style="border: 1px solid #000000; margin-top: 12px; margin-bottom: 20px;"/>
+        </div>
+    """, unsafe_allow_html=True)
+
+    conn = sqlite3.connect(DB_NAME, timeout=10.0)
+    try:
+        df_funcs = pd.read_sql("SELECT * FROM base_funcionarios", conn)
+        df_exames = pd.read_sql("SELECT * FROM exames", conn)
+        df_trein = pd.read_sql("SELECT * FROM treinamentos", conn)
+        df_epis = pd.read_sql("SELECT * FROM epis", conn)
+        df_docs = pd.read_sql("SELECT * FROM documentos", conn)
+        df_serv = pd.read_sql("SELECT * FROM servicos_realizados", conn)
+        df_abs = pd.read_sql("SELECT * FROM absenteismo", conn)
+    except Exception:
+        df_funcs, df_exames, df_trein, df_epis, df_docs, df_serv, df_abs = (
+            pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(),
+            pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+        )
+    finally:
+        conn.close()
+
+    df_ext_rel = _carregar_df_extintores_relatorio(DB_NAME, None, empresa_filtro, is_admin, emp_usuario)
+
+    # Filtragem por empresa
+    if is_admin and empresa_filtro != "Todas as Empresas":
+        emp_lower = str(empresa_filtro).strip().lower()
+        if not df_funcs.empty and "empresa" in df_funcs.columns: df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_exames.empty and "empresa" in df_exames.columns: df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_trein.empty and "empresa" in df_trein.columns: df_trein = df_trein[df_trein["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_epis.empty and "empresa" in df_epis.columns: df_epis = df_epis[df_epis["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_docs.empty and "empresa" in df_docs.columns: df_docs = df_docs[df_docs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_serv.empty and "empresa" in df_serv.columns: df_serv = df_serv[df_serv["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_abs.empty and "empresa" in df_abs.columns: df_abs = df_abs[df_abs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+    elif not is_admin:
+        emp_lower = str(emp_usuario).strip().lower()
+        if not df_funcs.empty and "empresa" in df_funcs.columns: df_funcs = df_funcs[df_funcs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_exames.empty and "empresa" in df_exames.columns: df_exames = df_exames[df_exames["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_trein.empty and "empresa" in df_trein.columns: df_trein = df_trein[df_trein["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_epis.empty and "empresa" in df_epis.columns: df_epis = df_epis[df_epis["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_docs.empty and "empresa" in df_docs.columns: df_docs = df_docs[df_docs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_serv.empty and "empresa" in df_serv.columns: df_serv = df_serv[df_serv["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+        if not df_abs.empty and "empresa" in df_abs.columns: df_abs = df_abs[df_abs["empresa"].astype(str).str.strip().str.lower() == emp_lower]
+
+    # Ordenação alfabética
+    if not df_funcs.empty and "funcionario" in df_funcs.columns: df_funcs = df_funcs.sort_values(by="funcionario", ascending=True)
+    if not
