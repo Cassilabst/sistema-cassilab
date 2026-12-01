@@ -23,7 +23,7 @@ OPCOES_CARGA = [
 
 
 def padronizar_carga(carga_str: str) -> str:
-    """Garante '- Sobre rodas' para qualquer capacidade acima de 20 (kg ou L)."""
+    """Garante '- Sobre rodas' para capacidades > 20kg ou >= 20L."""
     texto = (carga_str or "").strip()
     if not texto:
         return ""
@@ -32,11 +32,11 @@ def padronizar_carga(carga_str: str) -> str:
         valor = float(match.group(1).replace(",", "."))
         unidade = "kg" if match.group(2).lower() == "kg" else "L"
         base = f"{match.group(1).replace(',', '.')}{unidade}"
-        if valor > 20:
+        sobre_rodas = (unidade == "kg" and valor > 20) or (unidade == "L" and valor >= 20)
+        if sobre_rodas:
             return f"{base} - Sobre rodas"
         return base
     return texto
-
 
 def _somar_anos(dt: date, anos: int) -> date:
     """Soma N anos à data informada, tratando 29/02 -> 28/02."""
