@@ -6,6 +6,7 @@ import streamlit as st
 
 
 OPCOES_CARGA = [
+    "N/A",
     "4kg",
     "6kg",
     "8kg",
@@ -27,15 +28,18 @@ TIPOS_EXTINTOR = [
     "Água",
     "Dióxido de carbono (CO2)",
     "Espuma Mecânica",
+    "Mangueira",
     "Outro",
 ]
 
 
 def padronizar_carga(carga_str: str) -> str:
-    """Garante '- Sobre rodas' para capacidades > 20kg ou >= 20L."""
+    """Garante '- Sobre rodas' para capacidades > 20kg ou >= 20L e preserva 'N/A'."""
     texto = (carga_str or "").strip()
     if not texto:
         return ""
+    if texto.upper() == "N/A":
+        return "N/A"
     match = re.match(r"^\s*(\d+(?:[.,]\d+)?)\s*(kg|l)\b", texto, flags=re.IGNORECASE)
     if match:
         valor = float(match.group(1).replace(",", "."))
@@ -321,9 +325,9 @@ def formatar_indicador_status(status: str) -> str:
     return texto
 
 
-@st.dialog("✏️ Editar Extintor")
+@st.dialog("✏️ Editar Extintor / Mangueira")
 def _dialog_editar_extintor(reg: dict, empresa_id: str, db_path: str):
-    st.caption(f"Extintor Nº {reg['num']}")
+    st.caption(f"Item Nº {reg['num']}")
 
     idx_tipo = TIPOS_EXTINTOR.index(reg["tipo_extintor"]) if reg["tipo_extintor"] in TIPOS_EXTINTOR else 0
     carga_atual = padronizar_carga(reg.get("carga") or OPCOES_CARGA[0])
@@ -339,7 +343,7 @@ def _dialog_editar_extintor(reg: dict, empresa_id: str, db_path: str):
         edit_local = st.text_input("Local do Extintor *", value=reg.get("local_extintor", ""))
 
         c1, c2 = st.columns(2)
-        edit_tipo = c1.selectbox("Tipo do Extintor *", TIPOS_EXTINTOR, index=idx_tipo)
+        edit_tipo = c1.selectbox("Tipo de Extintor/Mangueiras *", TIPOS_EXTINTOR, index=idx_tipo)
         edit_carga = c2.selectbox("Carga (Peso / Litros) *", opcoes_carga_edicao, index=idx_carga)
 
         c3, c4 = st.columns(2)
@@ -383,10 +387,10 @@ def _dialog_editar_extintor(reg: dict, empresa_id: str, db_path: str):
 
 
 def render_dashboard_extintores(registros: list[dict]):
-    st.markdown("### 📊 Dashboard — Controle de Extintores")
+    st.markdown("### 📊 Dashboard — Controle de Extintores e Mangueiras")
 
     if not registros:
-        st.info("Não há dados de extintores para exibir no dashboard desta empresa.")
+        st.info("Não há dados de extintores/mangueiras para exibir no dashboard desta empresa.")
         return
 
     df = pd.DataFrame(registros).copy()
@@ -402,7 +406,7 @@ def render_dashboard_extintores(registros: list[dict]):
     th_vencidos = int((df["_status_th"] == "Vencido").sum())
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Total de Extintores", total)
+    c1.metric("Total de Itens", total)
     c2.metric("Recargas Válidas", rec_validos)
     c3.metric("A Vencer (≤ 30 dias)", rec_a_vencer)
     c4.metric("Recargas Vencidas", rec_vencidos)
@@ -413,7 +417,7 @@ def render_dashboard_extintores(registros: list[dict]):
     col_esq, col_dir = st.columns(2)
 
     with col_esq:
-        st.markdown("**Quantidade por Tipo de Extintor**")
+        st.markdown("**Quantidade por Tipo de Extintor/Mangueiras**")
         st.bar_chart(df["tipo_extintor"].value_counts())
 
     with col_dir:
@@ -422,13 +426,13 @@ def render_dashboard_extintores(registros: list[dict]):
 
     st.divider()
 
-    st.markdown("**⚠️ Extintores que Requerem Atenção (Recarga ou Teste Hidrostático)**")
+    st.markdown("**⚠️ Itens que Requerem Atenção (Recarga ou Teste Hidrostático)**")
     criticos = df[
         (df["_status_recarga"] != "Válido") | (df["_status_th"] != "Válido")
     ].copy()
 
     if criticos.empty:
-        st.success("🟢 Todos os extintores desta empresa estão com recarga e teste hidrostático regulares.")
+        st.success("🟢 Todos os itens desta empresa estão com recarga e teste hidrostático regulares.")
     else:
         criticos["VALIDADE DA RECARGA"] = criticos["_status_recarga"].apply(formatar_indicador_status)
         criticos["STATUS DO TESTE HIDROSTÁTICO"] = criticos["_status_th"].apply(formatar_indicador_status)
@@ -436,7 +440,7 @@ def render_dashboard_extintores(registros: list[dict]):
         df_criticos_view = pd.DataFrame({
             "NÚM": criticos["num"],
             "LOCAL DO EXTINTOR": criticos["local_extintor"],
-            "TIPO DO EXTINTOR": criticos["tipo_extintor"],
+            "TIPO DE EXTINTOR/MANGUEIRAS": criticos["tipo_extintor"],
             "CARGA": criticos["carga"],
             "VALIDADE DA RECARGA": criticos["VALIDADE DA RECARGA"],
             "PRÓXIMA RECARGA": criticos["proxima_recarga"],
@@ -466,7 +470,7 @@ def render_controle_extintores(
 
     col_titulo, col_btn = st.columns([4, 1])
     with col_titulo:
-        st.subheader("🧯 Controle de Extintores")
+        st.subheader("🧯 Controle de Extintores e Mangueiras")
     with col_btn:
         if st.session_state.extintores_view == "tabela":
             if st.button("📊 Dashboard", use_container_width=True):
@@ -489,12 +493,12 @@ def render_controle_extintores(
         render_dashboard_extintores(registros)
         return
 
-    # 1. Cadastro de Novo Extintor
-    with st.expander("➕ Cadastrar Novo Extintor", expanded=False):
+    # 1. Cadastro de Novo Extintor / Mangueira
+    with st.expander("➕ Cadastrar Novo Extintor / Mangueira", expanded=False):
         with st.form("form_novo_extintor", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 2, 2])
             local_extintor = c1.text_input("Local do Extintor *", placeholder="Ex.: Almoxarifado mezanino")
-            tipo_extintor = c2.selectbox("Tipo do Extintor *", TIPOS_EXTINTOR)
+            tipo_extintor = c2.selectbox("Tipo de Extintor/Mangueiras *", TIPOS_EXTINTOR)
             carga = c3.selectbox("Carga (Peso / Litros) *", OPCOES_CARGA)
 
             c4, c5 = st.columns(2)
@@ -506,7 +510,7 @@ def render_controle_extintores(
 
             observacoes = st.text_input("Observações", placeholder="Opcional")
 
-            submitted = st.form_submit_button("Salvar Extintor", type="primary")
+            submitted = st.form_submit_button("Salvar", type="primary")
             if submitted:
                 if not local_extintor.strip():
                     st.error("Preencha o campo obrigatório: Local do Extintor.")
@@ -521,11 +525,11 @@ def render_controle_extintores(
                         observacoes=observacoes,
                         db_path=db_path,
                     )
-                    st.success("Extintor cadastrado com sucesso!")
+                    st.success("Item cadastrado com sucesso!")
                     st.rerun()
 
     if not registros:
-        st.info("Nenhum extintor cadastrado para esta empresa.")
+        st.info("Nenhum extintor ou mangueira cadastrado para esta empresa.")
         return
 
     df = pd.DataFrame(registros)
@@ -542,7 +546,7 @@ def render_controle_extintores(
         "_id": df["id"].astype(int),
         "NÚM": df["num"],
         "LOCAL DO EXTINTOR": df["local_extintor"],
-        "TIPO DO EXTINTOR": df["tipo_extintor"],
+        "TIPO DE EXTINTOR/MANGUEIRAS": df["tipo_extintor"],
         "CARGA": df["carga"],
         "DATA DA RECARGA": df["data_recarga"],
         "VALIDADE DA RECARGA": df["VALIDADE DA RECARGA"],
@@ -572,7 +576,7 @@ def render_controle_extintores(
         disabled=[
             "NÚM",
             "LOCAL DO EXTINTOR",
-            "TIPO DO EXTINTOR",
+            "TIPO DE EXTINTOR/MANGUEIRAS",
             "CARGA",
             "DATA DA RECARGA",
             "VALIDADE DA RECARGA",
@@ -598,9 +602,9 @@ def render_controle_extintores(
 
     if btn_editar:
         if len(ids_selecionados) == 0:
-            st.warning("Marque a caixinha de um extintor na tabela para editar.")
+            st.warning("Marque a caixinha de um item na tabela para editar.")
         elif len(ids_selecionados) > 1:
-            st.warning("Marque apenas 1 extintor para editar.")
+            st.warning("Marque apenas 1 item para editar.")
         else:
             reg_alvo = next((r for r in registros if int(r["id"]) == ids_selecionados[0]), None)
             if reg_alvo:
@@ -608,19 +612,19 @@ def render_controle_extintores(
 
     if btn_excluir:
         if len(ids_selecionados) == 0:
-            st.warning("Marque a caixinha de um extintor na tabela para excluir.")
+            st.warning("Marque a caixinha de um item na tabela para excluir.")
         else:
             st.session_state.extintor_confirmar_excluir_id = ids_selecionados
 
     if st.session_state.extintor_confirmar_excluir_id:
         ids_conf = st.session_state.extintor_confirmar_excluir_id
-        st.warning(f"Confirmar exclusão de **{len(ids_conf)}** extintor(es)?")
+        st.warning(f"Confirmar exclusão de **{len(ids_conf)}** item(ns)?")
         c_sim, c_nao = st.columns([1, 1])
         if c_sim.button("✅ Sim, excluir", type="primary"):
             for ext_id in ids_conf:
                 excluir_extintor(int(ext_id), empresa_ativa_id, db_path=db_path)
             st.session_state.extintor_confirmar_excluir_id = None
-            st.success("Extintor(es) excluído(s) e numeração atualizada!")
+            st.success("Item(ns) excluído(s) e numeração atualizada!")
             st.rerun()
         if c_nao.button("❌ Cancelar"):
             st.session_state.extintor_confirmar_excluir_id = None
