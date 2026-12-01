@@ -454,8 +454,8 @@ def render_controle_extintores(
 ):
     """
     perfil_usuario: 'admin' ou 'cliente'
-    empresa_usuario_id: ID/CNPJ da empresa quando perfil_usuario == 'cliente'
-    lista_empresas: lista de dicts [{'id': '...', 'nome': '...'}] para o Admin escolher
+    empresa_usuario_id: ID/CNPJ da empresa selecionada no menu principal
+    lista_empresas: mantido por compatibilidade de assinatura
     """
     init_extintores_db(db_path)
 
@@ -478,19 +478,11 @@ def render_controle_extintores(
                 st.session_state.extintores_view = "tabela"
                 st.rerun()
 
-    if (perfil_usuario or "").lower() == "admin":
-        if not lista_empresas:
-            st.warning("Nenhuma empresa cadastrada para seleção.")
-            return
-        opcoes = {emp["nome"]: emp["id"] for emp in lista_empresas}
-        empresa_nome = st.selectbox("Selecione a Empresa:", list(opcoes.keys()))
-        empresa_ativa_id = opcoes[empresa_nome]
-    else:
-        if not empresa_usuario_id:
-            st.warning("Selecione uma empresa no menu principal.")
-            return
-        empresa_ativa_id = str(empresa_usuario_id)
+    if not empresa_usuario_id:
+        st.warning("Selecione uma empresa no menu principal.")
+        return
 
+    empresa_ativa_id = str(empresa_usuario_id)
     registros = listar_extintores_por_empresa(empresa_ativa_id, db_path=db_path)
 
     if st.session_state.extintores_view == "dashboard":
@@ -507,4 +499,129 @@ def render_controle_extintores(
 
             c4, c5 = st.columns(2)
             dt_recarga = c4.date_input("Data da Recarga * (Próxima = +1 ano)", format="DD/MM/YYYY")
-            dt_ultimo_th = c5.date_input("Data do Último Teste Hidrostático * (Próximo = +5 anos)",
+            dt_ultimo_th = c5.date_input(
+                "Data do Último Teste Hidrostático * (Próximo = +5 anos)",
+                format="DD/MM/YYYY",
+            )
+
+            observacoes = st.text_input("Observações", placeholder="Opcional")
+
+            submitted = st.form_submit_button("Salvar Extintor", type="primary")
+            if submitted:
+                if not local_extintor.strip():
+                    st.error("Preencha o campo obrigatório: Local do Extintor.")
+                else:
+                    inserir_extintor(
+                        empresa_id=empresa_ativa_id,
+                        local_extintor=local_extintor,
+                        tipo_extintor=tipo_extintor,
+                        carga=carga,
+                        data_recarga=dt_recarga.strftime("%d/%m/%Y"),
+                        data_ultimo_teste_hidrostatico=dt_ultimo_th.strftime("%d/%m/%Y"),
+                        observacoes=observacoes,
+                        db_path=db_path,
+                    )
+                    st.success("Extintor cadastrado com sucesso!")
+                    st.rerun()
+
+    if not registros:
+        st.info("Nenhum extintor cadastrado para esta empresa.")
+        return
+
+    df = pd.DataFrame(registros)
+    df["carga"] = df["carga"].apply(padronizar_carga)
+    df["VALIDADE DA RECARGA"] = df["proxima_recarga"].apply(
+        lambda d: formatar_indicador_status(calcular_status_recarga(d))
+    )
+    df["STATUS DO TESTE HIDROSTÁTICO"] = df["data_proximo_teste_hidrostatico"].apply(
+        lambda d: formatar_indicador_status(calcular_status_teste_hidrostatico(d))
+    )
+
+    df_tabela = pd.DataFrame({
+        "Selecionar": [False] * len(df),
+        "_id": df["id"].astype(int),
+        "NÚM": df["num"],
+        "LOCAL DO EXTINTOR": df["local_extintor"],
+        "TIPO DO EXTINTOR": df["tipo_extintor"],
+        "CARGA": df["carga"],
+        "DATA DA RECARGA": df["data_recarga"],
+        "VALIDADE DA RECARGA": df["VALIDADE DA RECARGA"],
+        "PRÓXIMA RECARGA": df["proxima_recarga"],
+        "DATA DO ÚLTIMO TESTE HIDROSTÁTICO": df["data_ultimo_teste_hidrostatico"],
+        "STATUS DO TESTE HIDROSTÁTICO": df["STATUS DO TESTE HIDROSTÁTICO"],
+        "DATA DO PRÓXIMO TESTE HIDROSTÁTICO": df["data_proximo_teste_hidrostatico"],
+        "OBSERVAÇÕES": df["observacoes"],
+    })
+
+    # 2. Botões Editar e Excluir logo acima da tabela
+    col_info, col_edit, col_del = st.columns([4, 1, 1])
+    btn_editar = col_edit.button("✏️ Editar", use_container_width=True)
+    btn_excluir = col_del.button("🗑️ Excluir", use_container_width=True)
+
+    # 3. Tabela com caixinha para marcar o item
+    editor_key = f"grid_extintores_{empresa_ativa_id}_{len(registros)}"
+    df_editado = st.data_editor(
+        df_tabela,
+        use_container_width=True,
+        hide_index=True,
+        key=editor_key,
+        column_config={
+            "_id": None,
+            "Selecionar": st.column_config.CheckboxColumn("Selecionar", default=False),
+        },
+        disabled=[
+            "NÚM",
+            "LOCAL DO EXTINTOR",
+            "TIPO DO EXTINTOR",
+            "CARGA",
+            "DATA DA RECARGA",
+            "VALIDADE DA RECARGA",
+            "PRÓXIMA RECARGA",
+            "DATA DO ÚLTIMO TESTE HIDROSTÁTICO",
+            "STATUS DO TESTE HIDROSTÁTICO",
+            "DATA DO PRÓXIMO TESTE HIDROSTÁTICO",
+            "OBSERVAÇÕES",
+        ],
+    )
+
+    selecionados = df_editado[df_editado["Selecionar"] == True]
+    ids_selecionados = selecionados["_id"].astype(int).tolist()
+
+    with col_info:
+        if len(ids_selecionados) == 1:
+            row_sel = selecionados.iloc[0]
+            st.caption(f"Selecionado: **Nº {row_sel['NÚM']} — {row_sel['LOCAL DO EXTINTOR']}**")
+        elif len(ids_selecionados) > 1:
+            st.caption(f"**{len(ids_selecionados)}** itens marcados")
+        else:
+            st.caption("Marque a caixinha na linha desejada para editar ou excluir.")
+
+    if btn_editar:
+        if len(ids_selecionados) == 0:
+            st.warning("Marque a caixinha de um extintor na tabela para editar.")
+        elif len(ids_selecionados) > 1:
+            st.warning("Marque apenas 1 extintor para editar.")
+        else:
+            reg_alvo = next((r for r in registros if int(r["id"]) == ids_selecionados[0]), None)
+            if reg_alvo:
+                _dialog_editar_extintor(reg_alvo, empresa_ativa_id, db_path)
+
+    if btn_excluir:
+        if len(ids_selecionados) == 0:
+            st.warning("Marque a caixinha de um extintor na tabela para excluir.")
+        else:
+            st.session_state.extintor_confirmar_excluir_id = ids_selecionados
+
+    if st.session_state.extintor_confirmar_excluir_id:
+        ids_conf = st.session_state.extintor_confirmar_excluir_id
+        st.warning(f"Confirmar exclusão de **{len(ids_conf)}** extintor(es)?")
+        c_sim, c_nao = st.columns([1, 1])
+        if c_sim.button("✅ Sim, excluir", type="primary"):
+            for ext_id in ids_conf:
+                excluir_extintor(int(ext_id), empresa_ativa_id, db_path=db_path)
+            st.session_state.extintor_confirmar_excluir_id = None
+            st.success("Extintor(es) excluído(s) e numeração atualizada!")
+            st.rerun()
+        if c_nao.button("❌ Cancelar"):
+            st.session_state.extintor_confirmar_excluir_id = None
+            st.rerun()
