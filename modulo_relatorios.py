@@ -131,88 +131,110 @@ def renderizar_aba_relatorios(DB_NAME, is_admin, emp_usuario, get_empresas_func,
         }
 
         @media print {
-            @page { size: A4 landscape; margin: 10mm; }
-            
-            section[data-testid="stSidebar"],
-            div[data-testid="stSidebar"],
-            header,
-            footer,
-            [data-testid="stHeader"],
-            [data-testid="stToolbar"],
-            [data-testid="stDecoration"],
-            .stButton,
-            .stCheckbox,
-            .stSelectbox,
-            .stAlert,
-            iframe,
-            div[data-testid="stIFrame"],
-            .print-hide,
-            h1,
-            label {
-                display: none !important;
-                visibility: hidden !important;
-                height: 0 !important;
-                width: 0 !important;
-                overflow: hidden !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                border: none !important;
-            }
+    @page { size: A4 landscape; margin: 10mm; }
 
-            body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
-                background-color: #ffffff !important;
-                color: #000000 !important;
-                width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-            }
+    section[data-testid="stSidebar"],
+    div[data-testid="stSidebar"],
+    header,
+    footer,
+    [data-testid="stHeader"],
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"],
+    .stButton,
+    .stCheckbox,
+    .stSelectbox,
+    .stAlert,
+    iframe,
+    div[data-testid="stIFrame"],
+    div[data-testid="stImage"],
+    .print-hide,
+    .no-print,
+    label {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+        width: 0 !important;
+        max-height: 0 !important;
+        overflow: hidden !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+    }
 
-            .print-header {
-                display: block !important;
-                margin-bottom: 20px !important;
-                font-family: Arial, sans-serif !important;
-                color: #000000 !important;
-            }
-            .print-header h2, .print-header p {
-                color: #000000 !important;
-            }
+    /* Esconde h1 apenas fora do cabeçalho de impressão */
+    body > * h1,
+    [data-testid="stMain"] > div > div > h1 {
+        display: none !important;
+    }
 
-            .tabela-container {
-                overflow: visible !important;
-                width: 100% !important;
-                height: auto !important;
-                display: block !important;
-                margin-bottom: 25px !important;
-            }
-            .tabela-relatorio {
-                width: 100% !important;
-                background-color: #ffffff !important;
-            }
-            .tabela-relatorio tr {
-                page-break-inside: avoid;
-                page-break-after: auto;
-            }
-            .tabela-relatorio th {
-                background-color: #cccccc !important;
-                color: #000000 !important;
-                font-weight: bold !important;
-                border: 1px solid #000000 !important;
-                padding: 8px !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-            }
-            .tabela-relatorio td {
-                color: #000000 !important;
-                background-color: #ffffff !important;
-                border: 1px solid #000000 !important;
-                padding: 6px !important;
-                font-weight: 500 !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-            }
-        }
+    body, html, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+        background-color: #ffffff !important;
+        color: #000000 !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    /* Puxa o conteúdo principal para o topo da página, sem sobra de espaço */
+    [data-testid="stMainBlockContainer"],
+    .block-container,
+    [data-testid="stVerticalBlock"] {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+        gap: 0.25rem !important;
+    }
+
+    .print-header {
+        display: block !important;
+        margin-top: 0 !important;
+        margin-bottom: 14px !important;
+        padding-top: 0 !important;
+        font-family: Arial, sans-serif !important;
+        color: #000000 !important;
+    }
+    .print-header h1,
+    .print-header h2,
+    .print-header p {
+        color: #000000 !important;
+        margin-top: 0 !important;
+    }
+
+    .tabela-container {
+        overflow: visible !important;
+        width: 100% !important;
+        height: auto !important;
+        display: block !important;
+        margin-bottom: 25px !important;
+    }
+    .tabela-relatorio {
+        width: 100% !important;
+        background-color: #ffffff !important;
+    }
+    .tabela-relatorio tr {
+        page-break-inside: avoid;
+        page-break-after: auto;
+    }
+    .tabela-relatorio th {
+        background-color: #cccccc !important;
+        color: #000000 !important;
+        font-weight: bold !important;
+        border: 1px solid #000000 !important;
+        padding: 8px !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .tabela-relatorio td {
+        color: #000000 !important;
+        background-color: #ffffff !important;
+        border: 1px solid #000000 !important;
+        padding: 6px !important;
+        font-weight: 500 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
         </style>
     """, unsafe_allow_html=True)
 
