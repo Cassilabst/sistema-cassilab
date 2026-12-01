@@ -53,6 +53,36 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
     try:
         init_extintores_db(DB_NAME)
         conn_leitura = sqlite3.connect(DB_NAME, timeout=10.0)
+        cursor = conn_leitura.cursor()
+
+        # Descobre o empresa_id (ex: CNPJ) a partir do nome da empresa, se existir
+        empresa_id_alvo = None
+        nome_alvo = ""
+        if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
+            nome_alvo = " ".join(str(empresa_filtro).strip().lower().split())
+        elif not is_admin and emp_usuario:
+            nome_alvo = " ".join(str(emp_usuario).strip().lower().split())
+
+        if nome_alvo:
+            for tabela in ["empresas", "clientes", "cad_empresas", "base_empresas"]:
+                try:
+                    cursor.execute(f"SELECT * FROM {tabela}")
+                    rows = cursor.fetchall()
+                    cols = [d[0].lower() for d in cursor.description]
+                    idx_nome = next((i for i, c in enumerate(cols) if any(k in c for k in ["nome", "razao", "empresa"])), None)
+                    idx_id = next((i for i, c in enumerate(cols) if c in ["id", "empresa_id", "cnpj"]), None)
+                    if idx_nome is not None:
+                        for r in rows:
+                            nome_tab = " ".join(str(r[idx_nome] or "").strip().lower().split())
+                            if nome_tab == nome_alvo:
+                                if idx_id is not None and r[idx_id]:
+                                    empresa_id_alvo = str(r[idx_id]).strip()
+                                break
+                    if empresa_id_alvo:
+                        break
+                except Exception:
+                    continue
+
         df_ext = pd.read_sql("SELECT * FROM extintores", conn_leitura)
     except Exception:
         return pd.DataFrame()
@@ -63,18 +93,15 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
     if df_ext is None or df_ext.empty:
         return pd.DataFrame()
 
-    alvo = ""
-    if is_admin and empresa_filtro and empresa_filtro != "Todas as Empresas":
-        alvo = " ".join(str(empresa_filtro).strip().lower().split())
-    elif not is_admin and emp_usuario:
-        alvo = " ".join(str(emp_usuario).strip().lower().split())
+    if nome_alvo:
+        mascara = pd.Series(False, index=df_ext.index)
+        if empresa_id_alvo and "empresa_id" in df_ext.columns:
+            ids_serie = df_ext["empresa_id"].fillna("").astype(str).str.strip().str.lower()
+            mascara = mascara | (ids_serie == empresa_id_alvo.lower())
 
-    if alvo:
-        cols_emp = [c for c in ["empresa_id", "empresa"] if c in df_ext.columns]
-        if cols_emp:
-            mascara = pd.Series(False, index=df_ext.index)
-            for col in cols_emp:
-                valores = (
+        for col in ["empresa_id", "empresa"]:
+            if col in df_ext.columns:
+                vals_serie = (
                     df_ext[col]
                     .fillna("")
                     .astype(str)
@@ -82,7 +109,9 @@ def _carregar_df_extintores_relatorio(DB_NAME, conn, empresa_filtro, is_admin, e
                     .str.lower()
                     .apply(lambda s: " ".join(s.split()))
                 )
-                mascara = mascara | (valores == alvo) | valores.str.contains(alvo, regex=False, na=False)
+                mascara = mascara | (vals_serie == nome_alvo)
+
+        if mascara.any():
             df_ext = df_ext[mascara]
 
     if df_ext.empty:
