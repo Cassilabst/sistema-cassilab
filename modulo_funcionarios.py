@@ -1,5 +1,6 @@
 import base64
 from datetime import datetime
+import hashlib
 import json
 import pandas as pd
 import sqlite3
@@ -24,6 +25,86 @@ def _garantir_tabela_biometria_func(conn):
         """
     )
     conn.commit()
+
+def _exibir_termo_adesao_pdf(
+    db_name,
+    empresa_nome,
+    nome_func,
+    matricula="",
+    cpf="",
+    cargo="",
+    setor="",
+    tipo_credencial="PIN / Biometria",
+    hash_cadastro="",
+    key_prefix="termo_func",
+):
+    data_emissao = datetime.now().strftime("%d/%m/%Y %H:%M")
+    nome_limpo = str(nome_func or "").strip()
+    empresa_limpa = str(empresa_nome or "Empresa").strip()
+
+    html_termo = f"""
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+    <meta charset="UTF-8">
+    <title>Termo de Adesão - {nome_limpo}</title>
+    <style>
+        @page {{ size: A4 portrait; margin: 14mm; }}
+        body {{ font-family: Arial, sans-serif; font-size: 11px; color: #111; line-height: 1.45; }}
+        h2 {{ text-align: center; font-size: 14px; margin-bottom: 12px; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 6px; }}
+        .box-dados {{ border: 1px solid #444; padding: 8px 10px; margin-bottom: 12px; background: #fafafa; font-size: 10.5px; }}
+        p {{ text-align: justify; margin: 7px 0; }}
+        .assinatura {{ margin-top: 28px; text-align: center; }}
+        .linha-ass {{ display: inline-block; width: 340px; border-top: 1px solid #000; padding-top: 4px; font-weight: bold; }}
+        .hash-box {{ margin-top: 14px; font-size: 8.5px; color: #444; font-family: monospace; word-break: break-all; border-top: 1px dashed #999; padding-top: 6px; }}
+    </style>
+    </head>
+    <body>
+        <h2>Termo de Adesão ao Controle Eletrônico de Entrega de EPI</h2>
+        <div class="box-dados">
+            <b>Empresa:</b> {empresa_limpa}<br>
+            <b>Colaborador(a):</b> {nome_limpo}<br>
+            <b>Matrícula:</b> {matricula or "—"} &nbsp;|&nbsp; <b>CPF:</b> {cpf or "—"}<br>
+            <b>Cargo:</b> {cargo or "—"} &nbsp;|&nbsp; <b>Setor:</b> {setor or "—"}<br>
+            <b>Credencial Vinculada:</b> {tipo_credencial} &nbsp;|&nbsp; <b>Registrado em:</b> {data_emissao}
+        </div>
+        <p>Por meio deste instrumento, o(a) colaborador(a) acima qualificado(a) acorda e adere voluntariamente ao sistema informatizado de gestão e registro de entrega de Equipamentos de Proteção Individual (EPI) adotado pela empresa, em conformidade com a <b>NR-06</b>, a <b>Lei nº 14.063/2020</b> e a <b>LGPD (Lei nº 13.709/2018)</b>, mediante assinatura eletrônica por <b>validação biométrica</b> e, em caráter de redundância/contingência, por <b>senha numérica pessoal e intransferível (PIN de 4 dígitos)</b>.</p>
+        <p><b>1. Da Validade Jurídica e Integridade:</b> As partes reconhecem expressamente que o registro de entrega de EPI efetuado por meio de validação biométrica ou pela digitação do PIN pessoal possui plena validade jurídica e probatória para fins de comprovação de entrega e recebimento de EPIs, equiparando-se à assinatura eletrônica conforme a legislação aplicável e as diretrizes de Segurança e Saúde no Trabalho (SST), acompanhado de registro de data/hora e código de integridade (hash SHA-256) no log do sistema.</p>
+        <p><b>2. Da Confidencialidade, Guarda e Uso Pessoal:</b> O(A) colaborador(a) compromete-se a manter sua senha (PIN) em absoluto sigilo, sendo pessoalmente responsável por todas as operações realizadas com a sua credencial. É expressamente vedada a transmissão ou revelação da senha a terceiros, bem como a utilização da biometria ou do PIN por outra pessoa em seu nome.</p>
+        <p><b>3. Da Comunicação de Falhas, Perda ou Suspeita:</b> Em caso de perda, esquecimento, suspeita de comprometimento do sigilo da senha (PIN), alteração biométrica ou falha técnica na validação, o(a) colaborador(a) obriga-se a comunicar imediatamente o setor responsável (SST / RH / Almoxarifado) para bloqueio, redefinição do código ou adoção do fluxo de contingência previsto.</p>
+        <p><b>4. Da Correção de Lançamentos:</b> O(A) colaborador(a) declara estar ciente de que registros já validados eletronicamente não são editados diretamente de forma retroativa; eventuais lançamentos incorretos serão tratados por meio de exclusão/estorno formal e novo lançamento devidamente validado.</p>
+        <p><b>5. Da Proteção de Dados (LGPD):</b> Os dados cadastrais, registros de validação e logs gerados serão tratados exclusivamente para finalidades de Segurança e Saúde no Trabalho, prevenção de acidentes, auditoria e cumprimento de obrigações legais.</p>
+        <p>E por estar de acordo com os termos e condições aqui estabelecidos, o(a) colaborador(a) assina o presente termo para que surta seus efeitos legais.</p>
+        <div style="margin-top: 16px; text-align: right;">
+            Piraquara - PR, _____ de ___________________ de 20_____.
+        </div>
+        <div class="assinatura">
+            <div class="linha-ass">{nome_limpo}<br><span style="font-weight:normal; font-size:10px;">Colaborador(a)</span></div>
+        </div>
+        <div class="hash-box">
+            Hash de Integridade do Cadastro (SHA-256): {hash_cadastro or "Gerado no registro da credencial"}
+        </div>
+    </body>
+    </html>
+    """
+
+    b64_termo = base64.b64encode(html_termo.encode("utf-8")).decode("utf-8")
+    st.info(f"📄 **Termo de Adesão pronto para {nome_limpo}** ({tipo_credencial}).")
+    components.html(
+        f"""
+        <button onclick="
+            var win = window.open('', '_blank');
+            var htmlContent = decodeURIComponent(escape(window.atob('{b64_termo}')));
+            win.document.open();
+            win.document.write(htmlContent);
+            win.document.close();
+            setTimeout(function(){{ win.focus(); win.print(); }}, 600);
+        " style="background-color:#0b5ed7; color:white; border:none; padding:8px 16px; font-size:13px; font-weight:bold; border-radius:5px; cursor:pointer;">
+            🖨️ IMPRIMIR / SALVAR TERMO DE ADESÃO (PDF)
+        </button>
+        """,
+        height=46,
+    )
 
 @st.dialog("👥 Painel Executivo — Funcionários e Headcount", width="large")
 def abrir_dashboard_funcionarios(df_func, empresa_nome):
@@ -500,14 +581,24 @@ def renderizar_aba_funcionarios(
                 btn_salvar_f = st.form_submit_button("Salvar Novo Funcionário")
                 if btn_salvar_f:
                     if nome_in.strip():
+                        pin_limpo = str(pin_in).strip()
+                        termo_final = 1 if (termo_in or pin_limpo) else 0
+                        hash_pin_cad = (
+                            hashlib.sha256(
+                                f"{emp_alvo_novo}|{nome_in.strip()}|{pin_limpo}|{datetime.now().isoformat()}".encode("utf-8")
+                            ).hexdigest()
+                            if pin_limpo
+                            else ""
+                        )
+
                         conn = sqlite3.connect(DB_NAME, timeout=10.0)
                         try:
                             conn.execute("ALTER TABLE base_funcionarios ADD COLUMN pin_colaborador TEXT;")
-                        except:
+                        except Exception:
                             pass
                         try:
                             conn.execute("ALTER TABLE base_funcionarios ADD COLUMN termo_adesao INTEGER DEFAULT 0;")
-                        except:
+                        except Exception:
                             pass
 
                         conn.execute(
@@ -524,12 +615,25 @@ def renderizar_aba_funcionarios(
                                 formatar_cpf(cpf_in),
                                 validar_e_formatar_data_input(dt_adm),
                                 validar_e_formatar_data_input(dt_nasc) if dt_nasc else "",
-                                str(pin_in).strip(),
-                                1 if termo_in else 0,
+                                pin_limpo,
+                                termo_final,
                             ),
                         )
                         conn.commit()
                         conn.close()
+
+                        if pin_limpo:
+                            st.session_state["ultimo_termo_adesao"] = {
+                                "empresa": emp_alvo_novo,
+                                "funcionario": formatar_titulo(nome_in),
+                                "matricula": str(mat_in).strip(),
+                                "cpf": formatar_cpf(cpf_in),
+                                "cargo": formatar_titulo(cargo_in),
+                                "setor": formatar_titulo(setor_in),
+                                "tipo_credencial": "PIN (4 dígitos)",
+                                "hash_cadastro": hash_pin_cad,
+                            }
+
                         st.session_state["msg_sucesso"] = (
                             "✅ Funcionário cadastrado com sucesso!"
                         )
@@ -675,6 +779,10 @@ def renderizar_aba_funcionarios(
                             st.error("❌ Credencial biométrica inválida.")
                         else:
                             data_hora_bio = datetime.now().strftime("%d/%m/%Y %H:%M")
+                            hash_bio_cad = hashlib.sha256(
+                                f"{emp_alvo_novo}|{func_bio_alvo}|{cred_id_salvo}|{data_hora_bio}".encode("utf-8")
+                            ).hexdigest()
+
                             conn_ins_bio = sqlite3.connect(DB_NAME, timeout=10.0)
                             _garantir_tabela_biometria_func(conn_ins_bio)
                             conn_ins_bio.execute(
@@ -694,8 +802,35 @@ def renderizar_aba_funcionarios(
                                     data_hora_bio,
                                 ),
                             )
+                            try:
+                                conn_ins_bio.execute(
+                                    "ALTER TABLE base_funcionarios ADD COLUMN termo_adesao INTEGER DEFAULT 0;"
+                                )
+                            except Exception:
+                                pass
+                            conn_ins_bio.execute(
+                                "UPDATE base_funcionarios SET termo_adesao = 1 WHERE empresa = ? AND funcionario = ?",
+                                (emp_alvo_novo, func_bio_alvo),
+                            )
+                            df_f_termo = pd.read_sql(
+                                "SELECT matricula, cpf, cargo, setor FROM base_funcionarios WHERE empresa = ? AND funcionario = ? LIMIT 1",
+                                conn_ins_bio,
+                                params=(emp_alvo_novo, func_bio_alvo),
+                            )
                             conn_ins_bio.commit()
                             conn_ins_bio.close()
+
+                            r_f = df_f_termo.iloc[0] if not df_f_termo.empty else {}
+                            st.session_state["ultimo_termo_adesao"] = {
+                                "empresa": emp_alvo_novo,
+                                "funcionario": func_bio_alvo,
+                                "matricula": str(r_f.get("matricula", "") or ""),
+                                "cpf": str(r_f.get("cpf", "") or ""),
+                                "cargo": str(r_f.get("cargo", "") or ""),
+                                "setor": str(r_f.get("setor", "") or ""),
+                                "tipo_credencial": "Biometria (WebAuthn)",
+                                "hash_cadastro": hash_bio_cad,
+                            }
 
                             if "bio_reg_pendente" in st.session_state:
                                 del st.session_state["bio_reg_pendente"]
@@ -709,3 +844,18 @@ def renderizar_aba_funcionarios(
                             )
                             st.success(f"✅ Biometria vinculada a **{func_bio_alvo}** com sucesso!")
                             st.rerun()
+
+            if st.session_state.get("ultimo_termo_adesao"):
+                dados_t = st.session_state["ultimo_termo_adesao"]
+                st.markdown("---")
+                _exibir_termo_adesao_pdf(
+                    DB_NAME,
+                    empresa_nome=dados_t.get("empresa", ""),
+                    nome_func=dados_t.get("funcionario", ""),
+                    matricula=dados_t.get("matricula", ""),
+                    cpf=dados_t.get("cpf", ""),
+                    cargo=dados_t.get("cargo", ""),
+                    setor=dados_t.get("setor", ""),
+                    tipo_credencial=dados_t.get("tipo_credencial", "PIN / Biometria"),
+                    hash_cadastro=dados_t.get("hash_cadastro", ""),
+                )
