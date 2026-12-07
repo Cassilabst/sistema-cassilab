@@ -1514,3 +1514,129 @@ def renderizar_aba_epis(*args, **kwargs):
         st.dataframe(df_hist_exib, use_container_width=True, hide_index=True)
     else:
         st.info("Nenhuma entrega registrada para esta empresa.")
+
+    st.markdown("---")
+    with st.expander("🔐 Trilha de Auditoria e Logs de Assinatura (NR-06 / LGPD)", expanded=False):
+        try:
+            conn_log = sqlite3.connect(DB_NAME, timeout=10.0)
+            _garantir_tabelas_validacao_epi(conn_log)
+            if empresa_selecionada == "Todas":
+                df_logs_epi = pd.read_sql(
+                    """
+                    SELECT registrado_em, empresa, funcionario, epi, ca, quantidade,
+                           metodo_validacao, motivo_redundancia, evidencia_hash, operador
+                    FROM epis_validacoes_log
+                    ORDER BY id DESC
+                    """,
+                    conn_log,
+                )
+            else:
+                df_logs_epi = pd.read_sql(
+                    """
+                    SELECT registrado_em, empresa, funcionario, epi, ca, quantidade,
+                           metodo_validacao, motivo_redundancia, evidencia_hash, operador
+                    FROM epis_validacoes_log
+                    WHERE LOWER(TRIM(empresa)) = ?
+                    ORDER BY id DESC
+                    """,
+                    conn_log,
+                    params=(str(empresa_selecionada).strip().lower(),),
+                )
+            conn_log.close()
+
+            if df_logs_epi.empty:
+                st.info("Nenhum log de assinatura eletrônica registrado ainda para este filtro.")
+            else:
+                st.dataframe(df_logs_epi, use_container_width=True, hide_index=True)
+
+                logo_auditoria = (
+                    buscar_logo_empresa(DB_NAME, empresa_selecionada)
+                    if empresa_selecionada != "Todas"
+                    else ""
+                )
+                data_emissao_aud = datetime.now(fuso_brasil).strftime("%d/%m/%Y %H:%M")
+
+                linhas_log_html = ""
+                for _, r_log in df_logs_epi.iterrows():
+                    linhas_log_html += (
+                        "<tr>"
+                        f"<td>{r_log.get('registrado_em', '')}</td>"
+                        f"<td>{r_log.get('funcionario', '')}</td>"
+                        f"<td>{r_log.get('epi', '')}</td>"
+                        f"<td style='text-align:center;'>{r_log.get('ca', '')}</td>"
+                        f"<td style='text-align:center;'>{r_log.get('quantidade', '')}</td>"
+                        f"<td style='text-align:center;'><b>{r_log.get('metodo_validacao', '')}</b></td>"
+                        f"<td>{r_log.get('motivo_redundancia', '')}</td>"
+                        f"<td style='font-family:monospace; font-size:7px; word-break:break-all;'>{r_log.get('evidencia_hash', '')}</td>"
+                        f"<td>{r_log.get('operador', '')}</td>"
+                        "</tr>"
+                    )
+
+                html_auditoria_bruto = f"""
+                <!DOCTYPE html>
+                <html lang="pt-BR">
+                <head>
+                <meta charset="UTF-8">
+                <title>Relatório de Auditoria de Assinaturas de EPI - {empresa_selecionada}</title>
+                <style>
+                    @page {{ size: A4 landscape; margin: 8mm; }}
+                    body {{ font-family: Arial, sans-serif; font-size: 9px; color: #111; }}
+                    .cabecalho {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 8px; }}
+                    table {{ width: 100%; border-collapse: collapse; }}
+                    th, td {{ border: 1px solid #333; padding: 4px 5px; font-size: 8px; vertical-align: middle; }}
+                    th {{ background-color: #f0f2f5; font-weight: bold; text-align: center; }}
+                    .rodape {{ margin-top: 10px; font-size: 8px; color: #444; border-top: 1px solid #999; padding-top: 5px; }}
+                </style>
+                </head>
+                <body>
+                    <div class="cabecalho">
+                        <div>{logo_auditoria}</div>
+                        <div style="text-align:center;">
+                            <div style="font-size:12px; font-weight:bold;">RELATÓRIO DE AUDITORIA — ASSINATURAS ELETRÔNICAS DE EPI</div>
+                            <div style="font-size:9px;">Empresa: <b>{empresa_selecionada}</b> | Emitido em: {data_emissao_aud}</div>
+                        </div>
+                        <div style="font-size:8px; text-align:right;">NR-01 / NR-06<br>Lei nº 14.063/2020</div>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th style="width:10%;">Data / Hora</th>
+                                <th style="width:15%;">Colaborador</th>
+                                <th style="width:15%;">EPI</th>
+                                <th style="width:6%;">CA</th>
+                                <th style="width:4%;">Qtd</th>
+                                <th style="width:10%;">Validação</th>
+                                <th style="width:12%;">Motivo Redundância</th>
+                                <th style="width:19%;">Hash de Integridade (SHA-256)</th>
+                                <th style="width:9%;">Operador</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {linhas_log_html}
+                        </tbody>
+                    </table>
+                    <div class="rodape">
+                        Documento gerado eletronicamente pelo Sistema de Gestão de SST (Cassilab & Ízitus). Os hashes SHA-256 acima comprovam a autenticidade e a integridade imutável dos registros de entrega e validação de EPIs conforme NR-06 e Lei nº 14.063/2020.
+                    </div>
+                </body>
+                </html>
+                """
+
+                b64_auditoria = base64.b64encode(html_auditoria_bruto.encode("utf-8")).decode("utf-8")
+                components.html(
+                    f"""
+                    <button onclick="
+                        var win = window.open('', '_blank');
+                        var htmlContent = decodeURIComponent(escape(window.atob('{b64_auditoria}')));
+                        win.document.open();
+                        win.document.write(htmlContent);
+                        win.document.close();
+                        setTimeout(function(){{ win.focus(); win.print(); }}, 600);
+                    " style="background-color:#0b5ed7; color:white; border:none; padding:9px 18px; font-size:13px; font-weight:bold; border-radius:5px; cursor:pointer;">
+                        🖨️ GERAR / SALVAR RELATÓRIO DE AUDITORIA EM PDF (A4 PAISAGEM)
+                    </button>
+                    """,
+                    height=48,
+                )
+        except Exception as e_log:
+            st.warning(f"Não foi possível carregar os logs no momento: {e_log}")
