@@ -384,6 +384,18 @@ def renderizar_aba_epis(*args, **kwargs):
             return
 
         r_atual = df_reg.iloc[0]
+        status_atual = str(r_atual.get("status") or "")
+        if "Assinado Eletronicamente" in status_atual or "Biometria" in status_atual or "PIN" in status_atual:
+            st.error(
+                "🔒 Registro bloqueado para edição: esta entrega já possui assinatura "
+                "eletrônica com selo de integridade. Para corrigir, exclua/estorne o "
+                "lançamento com autorização por PIN e registre uma nova entrega."
+            )
+            if st.button("Fechar", key="btn_fechar_bloqueio_edit_epi"):
+                st.session_state["modal_edit_epi_id"] = None
+                st.rerun()
+            return
+
         func_nome = r_atual["funcionario"]
         epi_atual = r_atual["epi"]
         ca_atual = r_atual["ca"]
