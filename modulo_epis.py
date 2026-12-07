@@ -1294,7 +1294,14 @@ def renderizar_aba_epis(*args, **kwargs):
                             e_ca = str(r_hist.get("ca", ""))
                             e_status = str(r_hist.get("status", ""))
 
-                            if (
+                            if "Biometria" in e_status:
+                                texto_assinatura_celula = (
+                                    "<div style='font-size: 7px; color:"
+                                    " #0b2545; line-height: 1.1; font-weight:"
+                                    " bold; text-align: center;'>Validado"
+                                    " via Biometria<br>(Validade Jurídica)</div>"
+                                )
+                            elif (
                                 "Assinado Eletronicamente" in e_status
                                 or "PIN" in e_status
                                 or "Corrigido" in e_status
