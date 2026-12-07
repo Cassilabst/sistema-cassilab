@@ -839,8 +839,8 @@ def renderizar_aba_epis(*args, **kwargs):
             df_cad_epis = df_cad_epis.drop_duplicates(subset=["epi"])
 
             df_historico_epi = pd.read_sql(
-                "SELECT epi, ca, data_entrega, quantidade, funcionario, status"
-                " FROM epis WHERE empresa = ?",
+                "SELECT epi, ca, data_entrega, quantidade, funcionario, status,"
+                " hash_integridade FROM epis WHERE empresa = ?",
                 conn,
                 params=(empresa_selecionada,),
             )
@@ -1162,15 +1162,9 @@ def renderizar_aba_epis(*args, **kwargs):
                                 ca_in.strip(),
                                 info_ca_atual["validade"],
                                 info_ca_atual["status_ca"],
-                                data_hora_atual_str,
-                                int(qtd_in),
-                                status_gravacao,
-                            ),
-                        )
-                        conn.commit()
-                        conn.close()
+                                data_hora_atual_str = f"{validar_e_formatar_data_input_func(data_ent) if callable(validar_e_formatar_data_input_func) else data_ent} {agora_br.strftime('%H:%M')}"
 
-                        _registrar_log_validacao_epi(
+                        evidencia_hash_gerado = _registrar_log_validacao_epi(
                             DB_NAME,
                             empresa_selecionada,
                             func_escolhido,
@@ -1183,6 +1177,38 @@ def renderizar_aba_epis(*args, **kwargs):
                             st.session_state.get("nome_usuario", "Desconhecido"),
                             data_hora_br_str,
                         )
+
+                        hash_para_ficha = (
+                            evidencia_hash_gerado
+                            if metodo_log in ("BIOMETRIA", "PIN_REDUNDANCIA")
+                            else ""
+                        )
+
+                        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+                        _garantir_tabelas_validacao_epi(conn)
+                        conn.execute(
+                            """
+                            INSERT INTO epis (empresa, matricula, funcionario, cargo, setor, epi, ca, validade_ca, status_ca, data_entrega, quantidade, status, hash_integridade)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                empresa_selecionada,
+                                str(mat_f),
+                                func_escolhido,
+                                str(cargo_f),
+                                str(setor_f),
+                                epi_sel,
+                                ca_in.strip(),
+                                info_ca_atual["validade"],
+                                info_ca_atual["status_ca"],
+                                data_hora_atual_str,
+                                int(qtd_in),
+                                status_gravacao,
+                                hash_para_ficha,
+                            ),
+                        )
+                        conn.commit()
+                        conn.close()
 
                         if "pin_lanc_epi_input" in st.session_state:
                             st.session_state["reset_pin_input"] = True
@@ -1308,13 +1334,21 @@ def renderizar_aba_epis(*args, **kwargs):
                             e_data = str(r_hist.get("data_entrega", ""))
                             e_ca = str(r_hist.get("ca", ""))
                             e_status = str(r_hist.get("status", ""))
+                            e_hash = str(r_hist.get("hash_integridade") or "").strip()
+
+                            selo_hash_html = (
+                                f"<br><span style='font-size: 6px; color: #444; font-family: monospace;'>"
+                                f"SHA256: {e_hash[:20]}...</span>"
+                                if e_hash
+                                else ""
+                            )
 
                             if "Biometria" in e_status:
                                 texto_assinatura_celula = (
                                     "<div style='font-size: 7px; color:"
                                     " #0b2545; line-height: 1.1; font-weight:"
                                     " bold; text-align: center;'>Validado"
-                                    " via Biometria<br>(Validade Jurídica)</div>"
+                                    f" via Biometria<br>(Validade Jurídica){selo_hash_html}</div>"
                                 )
                             elif (
                                 "Assinado Eletronicamente" in e_status
@@ -1325,7 +1359,7 @@ def renderizar_aba_epis(*args, **kwargs):
                                     "<div style='font-size: 7px; color:"
                                     " #0b2545; line-height: 1.1; font-weight:"
                                     " bold; text-align: center;'>Validado"
-                                    " via PIN<br>(Validade Jurídica)</div>"
+                                    f" via PIN<br>(Validade Jurídica){selo_hash_html}</div>"
                                 )
                             else:
                                 texto_assinatura_celula = ""
