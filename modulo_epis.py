@@ -1149,20 +1149,27 @@ def renderizar_aba_epis(*args, **kwargs):
                         _garantir_tabelas_validacao_epi(conn)
                         conn.execute(
                             """
-                            INSERT INTO epis (empresa, matricula, funcionario, cargo, setor, epi, ca, validade_ca, status_ca, data_entrega, quantidade, status)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                empresa_selecionada,
-                                str(mat_f),
-                                func_escolhido,
-                                str(cargo_f),
-                                str(setor_f),
-                                epi_sel,
-                                ca_in.strip(),
-                                info_ca_atual["validade"],
-                                info_ca_atual["status_ca"],
-                                data_hora_atual_str = f"{validar_e_formatar_data_input_func(data_ent) if callable(validar_e_formatar_data_input_func) else data_ent} {agora_br.strftime('%H:%M')}"
+                            conn.execute(
+                """
+                INSERT INTO epis (empresa, matricula, funcionario, cargo, setor, epi, ca, validade_ca, status_ca, data_entrega, quantidade, status, hash_integridade)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    empresa_selecionada,
+                    str(mat_f),
+                    func_escolhido,
+                    str(cargo_f),
+                    str(setor_f),
+                    epi_sel,
+                    ca_in.strip(),
+                    info_ca_atual["validade"],
+                    info_ca_atual["status_ca"],
+                    data_hora_atual_str,
+                    int(qtd_in),
+                    status_gravacao,
+                    hash_para_ficha,
+                ),
+            )
 
                         evidencia_hash_gerado = _registrar_log_validacao_epi(
                             DB_NAME,
