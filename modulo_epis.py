@@ -903,22 +903,114 @@ def renderizar_aba_epis(*args, **kwargs):
                 tipo_assinatura_lanc = st.radio(
                     "🔑 Forma de Validação / Assinatura",
                     [
+                        "Biometria (Validação biométrica do dispositivo)",
+                        "PIN (Redundância - 4 dígitos do colaborador)",
                         "Física (Assinatura manual na ficha impressa)",
-                        "Eletrônica (Validar com PIN de 4 dígitos do colaborador)",
                     ],
                     horizontal=True,
                     key="tipo_ass_lanc_epi",
                 )
 
                 pin_informado = ""
-                if "Eletrônica" in tipo_assinatura_lanc:
+                motivo_redundancia = ""
+                biometria_token_confirmado = ""
+
+                if "Biometria" in tipo_assinatura_lanc:
+                    conn_bio = sqlite3.connect(DB_NAME, timeout=10.0)
+                    _garantir_tabelas_validacao_epi(conn_bio)
+                    df_bio = pd.read_sql(
+                        """
+                        SELECT id, credential_id, dispositivo_info, criado_em
+                        FROM biometria_colaboradores
+                        WHERE empresa = ? AND funcionario = ? AND ativo = 1
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        conn_bio,
+                        params=(empresa_selecionada, func_escolhido),
+                    )
+                    conn_bio.close()
+
+                    if df_bio.empty:
+                        st.warning(
+                            "⚠️ Este colaborador ainda não possui biometria cadastrada. "
+                            "Você pode cadastrar na aba de Funcionários ou usar a opção **PIN (Redundância)**."
+                        )
+                    else:
+                        cred_id_ativo = str(df_bio.iloc[0]["credential_id"])
+                        disp_ativo = str(df_bio.iloc[0]["dispositivo_info"] or "Dispositivo WebAuthn")
+                        st.info(
+                            f"🖐️ Biometria vinculada encontrada ({disp_ativo}). "
+                            "Confirme a leitura biométrica antes de salvar."
+                        )
+
+                        webauthn_get_html = f"""
+                        <div style="padding: 8px 0;">
+                            <button type="button" id="btn_validar_bio"
+                                style="background:#0b5ed7;color:#fff;border:none;padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600;">
+                                🔐 Validar Biometria Agora
+                            </button>
+                            <span id="status_bio_msg" style="margin-left:10px;font-size:13px;"></span>
+                        </div>
+                        <script>
+                        const btnBio = document.getElementById("btn_validar_bio");
+                        const msgBio = document.getElementById("status_bio_msg");
+                        btnBio.addEventListener("click", async () => {{
+                            msgBio.textContent = "Aguardando leitura biométrica...";
+                            try {{
+                                if (!window.PublicKeyCredential) {{
+                                    throw new Error("WebAuthn não suportado neste navegador/contexto.");
+                                }}
+                                const challenge = new Uint8Array(32);
+                                window.crypto.getRandomValues(challenge);
+                                const rawIdBytes = Uint8Array.from(atob("{cred_id_ativo}"), c => c.charCodeAt(0));
+                                const assertion = await navigator.credentials.get({{
+                                    publicKey: {{
+                                        challenge: challenge,
+                                        allowCredentials: [{{
+                                            id: rawIdBytes,
+                                            type: "public-key"
+                                        }}],
+                                        userVerification: "required",
+                                        timeout: 60000
+                                    }}
+                                }});
+                                const tokenPayload = btoa(JSON.stringify({{
+                                    id: assertion.id,
+                                    ts: Date.now()
+                                }}));
+                                const url = new URL(window.parent.location.href);
+                                url.searchParams.set("bio_auth", tokenPayload);
+                                window.parent.history.replaceState({{}}, "", url.toString());
+                                msgBio.style.color = "green";
+                                msgBio.textContent = "✅ Biometria validada! Clique em 'Salvar Entrega de EPI'.";
+                            }} catch (err) {{
+                                msgBio.style.color = "#c0392b";
+                                msgBio.textContent = "❌ Falha na biometria: " + err.message + " (Use PIN como redundância)";
+                            }}
+                        }});
+                        </script>
+                        """
+                        components.html(webauthn_get_html, height=52)
+
+                        bio_param = st.query_params.get("bio_auth")
+                        if bio_param:
+                            st.session_state["bio_auth_confirmada"] = str(bio_param)
+
+                        if st.session_state.get("bio_auth_confirmada"):
+                            biometria_token_confirmado = st.session_state["bio_auth_confirmada"]
+                            st.success("✅ Leitura biométrica confirmada para este lançamento.")
+
+                elif "PIN" in tipo_assinatura_lanc:
                     if st.session_state.get("reset_pin_input", False):
                         st.session_state["pin_lanc_epi_input"] = ""
                         st.session_state["reset_pin_input"] = False
 
+                    motivo_redundancia = st.text_input(
+                        "Motivo da Redundância por PIN (ex.: sem leitor / falha na biometria)",
+                        key="motivo_red_pin_epi",
+                    )
                     pin_informado = st.text_input(
-                        "Digite o PIN (4 dígitos) do Colaborador para"
-                        " Confirmar",
+                        "Digite o PIN (4 dígitos) do Colaborador para Confirmar",
                         type="password",
                         max_chars=4,
                         key="pin_lanc_epi_input",
