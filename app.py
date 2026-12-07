@@ -4,6 +4,7 @@ import sys
 import calendar
 import requests
 import smtplib
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import streamlit as st
 import json
@@ -72,6 +73,31 @@ st.set_page_config(
     page_title="Cassilab - Gestão em SST", page_icon="🛡️", layout="wide"
 )
 
+def executar_escrita(sql, params=()):
+    conn = conectar()
+    try:
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        st.error(f"Erro ao salvar no banco: {e}")
+        return False
+    finally:
+        conn.close()
+
+def parse_data_segura(valor):
+    if not valor:
+        return None
+    dt = pd.to_datetime(valor, errors="coerce")
+    return None if pd.isna(dt) else dt.date()
+
+def texto_pdf_seguro(texto):
+    if texto is None:
+        return ""
+    return str(texto).encode("latin-1", errors="ignore").decode("latin-1")
+    
 def criar_backup_automatico():
     pass
 
