@@ -129,6 +129,89 @@ def _garantir_colunas_ca_epis(conn):
     conn.commit()
 
 
+def _garantir_tabelas_validacao_epi(conn):
+    _garantir_colunas_ca_epis(conn)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS biometria_colaboradores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa TEXT NOT NULL,
+            funcionario TEXT NOT NULL,
+            credential_id TEXT NOT NULL,
+            public_key_info TEXT,
+            dispositivo_info TEXT,
+            ativo INTEGER DEFAULT 1,
+            criado_em TEXT NOT NULL,
+            UNIQUE(empresa, funcionario, credential_id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS epis_validacoes_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa TEXT NOT NULL,
+            funcionario TEXT NOT NULL,
+            epi TEXT NOT NULL,
+            ca TEXT,
+            quantidade INTEGER DEFAULT 1,
+            metodo_validacao TEXT NOT NULL,
+            motivo_redundancia TEXT,
+            evidencia_hash TEXT NOT NULL,
+            operador TEXT,
+            registrado_em TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+
+
+def _registrar_log_validacao_epi(
+    db_name,
+    empresa,
+    funcionario,
+    epi,
+    ca,
+    quantidade,
+    metodo_validacao,
+    motivo_redundancia,
+    evidencia_payload,
+    operador,
+    data_hora_br,
+):
+    evidencia_json = json.dumps(evidencia_payload, ensure_ascii=False, sort_keys=True)
+    evidencia_hash = hashlib.sha256(evidencia_json.encode("utf-8")).hexdigest()
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        _garantir_tabelas_validacao_epi(conn)
+        conn.execute(
+            """
+            INSERT INTO epis_validacoes_log (
+                empresa, funcionario, epi, ca, quantidade,
+                metodo_validacao, motivo_redundancia, evidencia_hash,
+                operador, registrado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(empresa),
+                str(funcionario),
+                str(epi),
+                str(ca or ""),
+                int(quantidade),
+                str(metodo_validacao),
+                str(motivo_redundancia or ""),
+                evidencia_hash,
+                str(operador or "Desconhecido"),
+                str(data_hora_br),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return evidencia_hash
+
 def renderizar_aba_epis(*args, **kwargs):
     DB_NAME = kwargs.get("DB_NAME") or (
         args[0] if len(args) > 0 else "cassilab_gestao.db"
