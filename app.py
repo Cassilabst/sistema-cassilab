@@ -846,16 +846,13 @@ def dialog_editar_funcionario(id_alvo):
 
             st.markdown("---")
             # CHAMADA DO BOTÃO DE IMPRESSÃO DO TERMO DENTRO DO MODAL:
-            _exibir_termo_adesao_pdf(
-                DB_NAME,
-                empresa_nome=f_emp,
-                nome_func=f_nome,
+            renderizar_botao_imprimir_termo(
+                empresa=f_emp,
+                nome=f_nome,
                 matricula=f_mat,
-                cpf=f_cpf,
                 cargo=f_cargo,
                 setor=f_setor,
-                tipo_credencial="Biometria / PIN (4 dígitos)",
-                key_prefix=f"termo_edit_{id_alvo}",
+                cpf=f_cpf,
             )
 
             if st.form_submit_button("💾 Salvar Alterações", use_container_width=True):
