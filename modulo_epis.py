@@ -1,11 +1,10 @@
-import base64
-from datetime import datetime, timedelta, timezone
-import math
+from datetime import datetime
+import hashlib
+import json
 import os
 import sqlite3
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 
 def _buscar_info_ca_cassilab(ca_numero, db_ca_path="cassilab_sst.db"):
