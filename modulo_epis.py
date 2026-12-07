@@ -1,3 +1,4 @@
+import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
