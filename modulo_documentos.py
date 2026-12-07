@@ -230,4 +230,5 @@ def renderizar_aba_documentos(
                         registrar_log_func(
                             st.session_state.get("nome_usuario", "Desconhecido"),
                             filtro_doc if filtro_doc != "Todas as Empresas" else "Geral",
-                            f"
+                            f"Excluiu documento ({reg_exc_doc[0] if reg_exc_doc else ''})",
+                        )
