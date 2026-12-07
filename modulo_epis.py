@@ -1053,8 +1053,50 @@ def renderizar_aba_epis(*args, **kwargs):
                                 df_f_info.iloc[0].get("termo_adesao", 0) or 0
                             )
 
+                        agora_br = datetime.now(fuso_brasil)
+                        data_hora_br_str = agora_br.strftime("%d/%m/%Y %H:%M")
                         status_gravacao = "Entregue"
-                        if "Eletrônica" in tipo_assinatura_lanc:
+                        metodo_log = "FISICA"
+                        evidencia_payload = {
+                            "metodo": "FISICA",
+                            "empresa": empresa_selecionada,
+                            "funcionario": func_escolhido,
+                            "matricula": str(mat_f),
+                            "epi": epi_sel,
+                            "ca": ca_in.strip(),
+                            "quantidade": int(qtd_in),
+                            "data_hora": data_hora_br_str,
+                        }
+
+                        if "Biometria" in tipo_assinatura_lanc:
+                            if not termo_aceito:
+                                st.error(
+                                    "⚠️ O colaborador selecionado ainda não"
+                                    " possui o Termo de Adesão ao EPI Eletrônico"
+                                    " assinado no cadastro!"
+                                )
+                                st.stop()
+                            if not biometria_token_confirmado:
+                                st.error(
+                                    "❌ Confirme a leitura biométrica antes de salvar"
+                                    " ou utilize a opção **PIN (Redundância)**."
+                                )
+                                st.stop()
+                            metodo_log = "BIOMETRIA"
+                            status_gravacao = (
+                                "Assinado Eletronicamente via Biometria"
+                                f" ({data_hora_br_str})"
+                            )
+                            evidencia_payload.update(
+                                {
+                                    "metodo": "BIOMETRIA",
+                                    "token_hash": hashlib.sha256(
+                                        biometria_token_confirmado.encode("utf-8")
+                                    ).hexdigest(),
+                                }
+                            )
+
+                        elif "PIN" in tipo_assinatura_lanc:
                             if not termo_aceito:
                                 st.error(
                                     "⚠️ O colaborador selecionado ainda não"
@@ -1071,15 +1113,25 @@ def renderizar_aba_epis(*args, **kwargs):
                                     " de 4 dígitos cadastrado!"
                                 )
                                 st.stop()
+                            metodo_log = "PIN_REDUNDANCIA"
                             status_gravacao = (
-                                f"Assinado Eletronicamente via PIN"
-                                f" ({datetime.now(fuso_brasil).strftime('%d/%m/%Y %H:%M')})"
+                                "Assinado Eletronicamente via PIN (Redundância)"
+                                f" ({data_hora_br_str})"
+                            )
+                            evidencia_payload.update(
+                                {
+                                    "metodo": "PIN_REDUNDANCIA",
+                                    "motivo_redundancia": motivo_redundancia.strip(),
+                                    "pin_hash": hashlib.sha256(
+                                        pin_informado.strip().encode("utf-8")
+                                    ).hexdigest(),
+                                }
                             )
 
-                        data_hora_atual_str = f"{validar_e_formatar_data_input_func(data_ent) if callable(validar_e_formatar_data_input_func) else data_ent} {datetime.now(fuso_brasil).strftime('%H:%M')}"
+                        data_hora_atual_str = f"{validar_e_formatar_data_input_func(data_ent) if callable(validar_e_formatar_data_input_func) else data_ent} {agora_br.strftime('%H:%M')}"
 
                         conn = sqlite3.connect(DB_NAME, timeout=10.0)
-                        _garantir_colunas_ca_epis(conn)
+                        _garantir_tabelas_validacao_epi(conn)
                         conn.execute(
                             """
                             INSERT INTO epis (empresa, matricula, funcionario, cargo, setor, epi, ca, validade_ca, status_ca, data_entrega, quantidade, status)
@@ -1103,8 +1155,26 @@ def renderizar_aba_epis(*args, **kwargs):
                         conn.commit()
                         conn.close()
 
+                        _registrar_log_validacao_epi(
+                            DB_NAME,
+                            empresa_selecionada,
+                            func_escolhido,
+                            epi_sel,
+                            ca_in.strip(),
+                            int(qtd_in),
+                            metodo_log,
+                            motivo_redundancia.strip() if metodo_log == "PIN_REDUNDANCIA" else "",
+                            evidencia_payload,
+                            st.session_state.get("nome_usuario", "Desconhecido"),
+                            data_hora_br_str,
+                        )
+
                         if "pin_lanc_epi_input" in st.session_state:
                             st.session_state["reset_pin_input"] = True
+                        if "bio_auth_confirmada" in st.session_state:
+                            del st.session_state["bio_auth_confirmada"]
+                        if "bio_auth" in st.query_params:
+                            del st.query_params["bio_auth"]
 
                         st.success(
                             "✅ Entrega de EPI cadastrada com sucesso!"
