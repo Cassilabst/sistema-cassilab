@@ -472,7 +472,7 @@ def init_db():
         """)
         cursor.execute("DROP TABLE IF EXISTS cad_treinamentos;")
         cursor.execute("""
-            CREATE TABLE cad_treinamentos (
+            CREATE TABLE IF NOT EXISTS cad_treinamentos (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 empresa TEXT,
                 treinamento TEXT,
