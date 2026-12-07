@@ -1,7 +1,29 @@
+import base64
 from datetime import datetime
+import json
 import pandas as pd
 import sqlite3
 import streamlit as st
+import streamlit.components.v1 as components
+
+
+def _garantir_tabela_biometria_func(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS biometria_colaboradores (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            empresa TEXT NOT NULL,
+            funcionario TEXT NOT NULL,
+            credential_id TEXT NOT NULL,
+            public_key_info TEXT,
+            dispositivo_info TEXT,
+            ativo INTEGER DEFAULT 1,
+            criado_em TEXT NOT NULL,
+            UNIQUE(empresa, funcionario, credential_id)
+        )
+        """
+    )
+    conn.commit()
 
 @st.dialog("👥 Painel Executivo — Funcionários e Headcount", width="large")
 def abrir_dashboard_funcionarios(df_func, empresa_nome):
@@ -519,3 +541,171 @@ def renderizar_aba_funcionarios(
                         st.rerun()
                     else:
                         st.error("Preencha o nome do funcionário.")
+
+            st.markdown("---")
+            st.markdown("#### 🖐️ Cadastrar Biometria do Colaborador (WebAuthn)")
+
+            conn_f_bio = sqlite3.connect(DB_NAME, timeout=10.0)
+            _garantir_tabela_biometria_func(conn_f_bio)
+            df_funcs_bio = pd.read_sql(
+                "SELECT funcionario FROM base_funcionarios WHERE empresa = ? ORDER BY funcionario ASC",
+                conn_f_bio,
+                params=(emp_alvo_novo,),
+            )
+            lista_funcs_bio = (
+                df_funcs_bio["funcionario"].dropna().unique().tolist()
+                if not df_funcs_bio.empty
+                else []
+            )
+
+            if not lista_funcs_bio:
+                st.info("ℹ️ Cadastre um funcionário primeiro para vincular a biometria.")
+            else:
+                func_bio_alvo = st.selectbox(
+                    "Selecione o Colaborador para Cadastrar Biometria",
+                    lista_funcs_bio,
+                    key="sel_func_cad_bio",
+                )
+                disp_bio_in = st.text_input(
+                    "Identificação do Dispositivo / Leitor",
+                    value="Dispositivo / Navegador WebAuthn",
+                    key="txt_disp_cad_bio",
+                )
+
+                df_bio_cadastradas = pd.read_sql(
+                    """
+                    SELECT id, dispositivo_info, criado_em, ativo
+                    FROM biometria_colaboradores
+                    WHERE empresa = ? AND funcionario = ? AND ativo = 1
+                    ORDER BY id DESC
+                    """,
+                    conn_f_bio,
+                    params=(emp_alvo_novo, func_bio_alvo),
+                )
+                conn_f_bio.close()
+
+                if not df_bio_cadastradas.empty:
+                    st.success(
+                        f"✅ {len(df_bio_cadastradas)} biometria(s) ativa(s) para"
+                        f" **{func_bio_alvo}**."
+                    )
+
+                webauthn_reg_html = f"""
+                <div style="padding: 6px 0;">
+                    <button type="button" id="btn_cad_bio_func"
+                        style="background:#198754;color:#fff;border:none;padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600;">
+                        🖐️ Capturar / Cadastrar Biometria Agora
+                    </button>
+                    <span id="msg_cad_bio_func" style="margin-left:10px;font-size:13px;"></span>
+                </div>
+                <script>
+                const btnCadBio = document.getElementById("btn_cad_bio_func");
+                const msgCadBio = document.getElementById("msg_cad_bio_func");
+                btnCadBio.addEventListener("click", async () => {{
+                    msgCadBio.textContent = "Aguardando leitura biométrica no dispositivo...";
+                    try {{
+                        if (!window.PublicKeyCredential) {{
+                            throw new Error("WebAuthn não suportado neste navegador/contexto.");
+                        }}
+                        const challenge = new Uint8Array(32);
+                        window.crypto.getRandomValues(challenge);
+                        const userId = new Uint8Array(16);
+                        window.crypto.getRandomValues(userId);
+                        const cred = await navigator.credentials.create({{
+                            publicKey: {{
+                                rp: {{ name: "Cassilab & Izitus - Controle de EPI" }},
+                                user: {{
+                                    id: userId,
+                                    name: "{func_bio_alvo}",
+                                    displayName: "{func_bio_alvo}"
+                                }},
+                                challenge: challenge,
+                                pubKeyCredParams: [{{ alg: -7, type: "public-key" }}, {{ alg: -257, type: "public-key" }}],
+                                authenticatorSelection: {{
+                                    userVerification: "required",
+                                    residentKey: "discouraged"
+                                }},
+                                timeout: 60000
+                            }}
+                        }});
+                        const rawIdBytes = new Uint8Array(cred.rawId);
+                        let rawIdB64 = "";
+                        for (let i = 0; i < rawIdBytes.length; i++) {{
+                            rawIdB64 += String.fromCharCode(rawIdBytes[i]);
+                        }}
+                        const credIdBase64 = btoa(rawIdB64);
+                        const payload = btoa(JSON.stringify({{
+                            cred_id: credIdBase64,
+                            disp: "WebAuthn"
+                        }}));
+                        const url = new URL(window.parent.location.href);
+                        url.searchParams.set("bio_reg", payload);
+                        window.parent.history.replaceState({{}}, "", url.toString());
+                        msgCadBio.style.color = "green";
+                        msgCadBio.textContent = "✅ Biometria capturada! Clique em 'Salvar Biometria no Cadastro'.";
+                    }} catch (err) {{
+                        msgCadBio.style.color = "#c0392b";
+                        msgCadBio.textContent = "❌ Erro ao capturar biometria: " + err.message;
+                    }}
+                }});
+                </script>
+                """
+                components.html(webauthn_reg_html, height=52)
+
+                bio_reg_param = st.query_params.get("bio_reg")
+                if bio_reg_param:
+                    st.session_state["bio_reg_pendente"] = str(bio_reg_param)
+
+                if st.button(
+                    "💾 Salvar Biometria no Cadastro",
+                    type="primary",
+                    key="btn_salvar_bio_cad",
+                ):
+                    token_reg = st.session_state.get("bio_reg_pendente") or st.query_params.get("bio_reg")
+                    if not token_reg:
+                        st.error("❌ Capture a biometria primeiro clicando em 'Capturar / Cadastrar Biometria Agora'.")
+                    else:
+                        try:
+                            dec = json.loads(base64.b64decode(str(token_reg)).decode("utf-8"))
+                            cred_id_salvo = str(dec.get("cred_id", "")).strip()
+                        except Exception:
+                            cred_id_salvo = str(token_reg).strip()
+
+                        if not cred_id_salvo:
+                            st.error("❌ Credencial biométrica inválida.")
+                        else:
+                            data_hora_bio = datetime.now().strftime("%d/%m/%Y %H:%M")
+                            conn_ins_bio = sqlite3.connect(DB_NAME, timeout=10.0)
+                            _garantir_tabela_biometria_func(conn_ins_bio)
+                            conn_ins_bio.execute(
+                                """
+                                INSERT OR REPLACE INTO biometria_colaboradores (
+                                    empresa, funcionario, credential_id, public_key_info,
+                                    dispositivo_info, ativo, criado_em
+                                )
+                                VALUES (?, ?, ?, ?, ?, 1, ?)
+                                """,
+                                (
+                                    emp_alvo_novo,
+                                    func_bio_alvo,
+                                    cred_id_salvo,
+                                    "webauthn_public_key_local",
+                                    disp_bio_in.strip() or "WebAuthn",
+                                    data_hora_bio,
+                                ),
+                            )
+                            conn_ins_bio.commit()
+                            conn_ins_bio.close()
+
+                            if "bio_reg_pendente" in st.session_state:
+                                del st.session_state["bio_reg_pendente"]
+                            if "bio_reg" in st.query_params:
+                                del st.query_params["bio_reg"]
+
+                            registrar_log(
+                                st.session_state.get("nome_usuario", "Desconhecido"),
+                                emp_alvo_novo,
+                                f"Cadastrou biometria (WebAuthn) para {func_bio_alvo}",
+                            )
+                            st.success(f"✅ Biometria vinculada a **{func_bio_alvo}** com sucesso!")
+                            st.rerun()
