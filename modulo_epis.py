@@ -123,6 +123,7 @@ def _garantir_colunas_ca_epis(conn):
     for col_sql in (
         "ALTER TABLE epis ADD COLUMN validade_ca TEXT",
         "ALTER TABLE epis ADD COLUMN status_ca TEXT",
+        "ALTER TABLE epis ADD COLUMN hash_integridade TEXT",
     ):
         try:
             conn.execute(col_sql)
