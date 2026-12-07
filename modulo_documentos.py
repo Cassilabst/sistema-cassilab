@@ -232,3 +232,130 @@ def renderizar_aba_documentos(
                             filtro_doc if filtro_doc != "Todas as Empresas" else "Geral",
                             f"Excluiu documento ({reg_exc_doc[0] if reg_exc_doc else ''})",
                         )
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ Selecione um documento marcando o quadradinho.")
+
+            if pode_editar:
+                if col_doc_b1.button(
+                    "✏️ Editar Documento Selecionado",
+                    key="btn_editar_doc_modal",
+                    use_container_width=True,
+                ):
+                    if st.session_state["sel_id_doc"] is not None:
+                        st.session_state["modal_edit_doc_id"] = int(
+                            st.session_state["sel_id_doc"]
+                        )
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ Selecione um documento marcando o quadradinho para editar.")
+
+            if st.session_state.get("modal_edit_doc_id"):
+                id_ed_doc = st.session_state["modal_edit_doc_id"]
+                if callable(dialog_editar_documento_func):
+                    dialog_editar_documento_func(id_ed_doc)
+        else:
+            df_doc_exib = df_doc[[
+                "empresa",
+                "documento",
+                "data_emissao",
+                "vigencia",
+                "proxima_renovacao",
+                "status",
+            ]]
+            df_doc_exib = adicionar_numeracao_func(df_doc_exib)
+            st.dataframe(
+                formatar_colunas_func(df_doc_exib),
+                use_container_width=True,
+                hide_index=True,
+            )
+    else:
+        st.info("ℹ️ Nenhum documento cadastrado.")
+
+
+def gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=""):
+    empresa_limpa = empresa or "Empresa"
+    nome_limpo = nome or ""
+    cnpj_limpo = cnpj or "____________________________________________________"
+    cpf_limpo = cpf or "___________________________"
+    cargo_limpo = cargo or "___________________________"
+    mat_str = str(matricula or "").strip()
+    setor_str = str(setor or "").strip()
+    extra_info = (
+        f"<br><b>MATRÍCULA:</b> {mat_str} &nbsp;|&nbsp; <b>SETOR:</b> {setor_str or '—'}"
+        if (mat_str or setor_str)
+        else ""
+    )
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+        <meta charset="UTF-8">
+        <title>Termo de Adesão - {nome_limpo}</title>
+        <style>
+            @page {{ size: A4 portrait; margin: 15mm; }}
+            body {{ font-family: Arial, sans-serif; font-size: 11.5px; color: #111; line-height: 1.5; margin: 20px; }}
+            h2 {{ text-align: center; font-size: 13.5px; margin-bottom: 14px; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 6px; }}
+            .box-dados {{ border: 1px solid #444; padding: 10px 12px; margin-bottom: 14px; background: #fafafa; font-size: 11px; line-height: 1.65; }}
+            .secao-titulo {{ font-weight: bold; margin-top: 12px; margin-bottom: 4px; text-transform: uppercase; font-size: 11.5px; }}
+            p {{ text-align: justify; margin: 6px 0; }}
+            ul {{ margin: 6px 0 10px 20px; padding: 0; }}
+            li {{ text-align: justify; margin-bottom: 4px; }}
+            .local-data {{ margin-top: 22px; text-align: left; }}
+            .assinatura {{ margin-top: 38px; text-align: center; }}
+            .linha-ass {{ display: inline-block; width: 360px; border-top: 1px solid #000; padding-top: 4px; font-weight: bold; }}
+        </style>
+    </head>
+    <body>
+        <h2>TERMO DE ADESÃO AO REGISTRO ELETRÔNICO DE ENTREGA DE EPI E CIÊNCIA LGPD</h2>
+
+        <div class="box-dados">
+            <b>EMPRESA EMPREGADORA:</b> {empresa_limpa}<br>
+            <b>CNPJ:</b> {cnpj_limpo}<br><br>
+            <b>COLABORADOR(A):</b> {nome_limpo}<br>
+            <b>CPF:</b> {cpf_limpo} &nbsp;|&nbsp;
+            <b>CARGO/FUNÇÃO:</b> {cargo_limpo}
+            {extra_info}
+        </div>
+
+        <div class="secao-titulo">1. OBJETO E VALIDADE JURÍDICA (NR-06 e Lei nº 14.063/2020)</div>
+        <p>Pelo presente termo, o(a) COLABORADOR(A) acima identificado(a) adere formalmente ao sistema eletrônico de controle, entrega e devolução de Equipamentos de Proteção Individual (EPIs) utilizado pela EMPRESA, em conformidade com a Norma Regulamentadora nº 06 (NR-06) do Ministério do Trabalho e Emprego e com a Lei nº 14.063/2020 (Assinatura Eletrônica Avançada).</p>
+
+        <div class="secao-titulo">2. MÉTODOS DE ASSINATURA ELETRÔNICA</div>
+        <p>O(A) COLABORADOR(A) declara estar ciente e de acordo que cada retirada ou devolução de EPI será confirmada eletronicamente mediante:</p>
+        <p style="margin-left: 14px;">
+            <b>a)</b> Validação Biométrica (impressão digital vinculada ao seu cadastro); ou<br>
+            <b>b)</b> Senha Pessoal Intransferível (PIN de 4 dígitos), utilizada como redundância em caso de indisponibilidade do leitor biométrico ou desgaste temporário da digital.
+        </p>
+        <p>O(A) COLABORADOR(A) compromete-se a manter seu PIN pessoal em sigilo absoluto, não o compartilhando com terceiros, colegas ou supervisores.</p>
+
+        <div class="secao-titulo">3. PROTEÇÃO DE DADOS PESSOAIS E BIOMETRIA (LGPD – Lei nº 13.709/2018)</div>
+        <p>Em atendimento à Lei Geral de Proteção de Dados (art. 5º, II e art. 11, II, "a"), o(a) COLABORADOR(A) fica ciente de que:</p>
+        <ul>
+            <li>O sistema não armazena imagem da impressão digital, utilizando apenas código criptográfico (template/credencial) irreversível;</li>
+            <li>Os dados coletados têm finalidade exclusiva de cumprir obrigação legal trabalhista e previdenciária (comprovação de fornecimento, uso e devolução de EPIs);</li>
+            <li>As informações permanecerão armazenadas em ambiente protegido por criptografia e controle de acesso pelo prazo legal exigido pela legislação trabalhista e previdenciária.</li>
+        </ul>
+
+        <div class="local-data">
+            Local e Data: _______________________, ____ de ______________ de 20____.
+        </div>
+
+        <div class="assinatura">
+            <div class="linha-ass">{nome_limpo}<br><span style="font-weight:normal; font-size:10px;">Assinatura do(a) Colaborador(a)</span></div>
+        </div>
+    </body>
+    </html>
+    """
+    return html_content
+
+
+def renderizar_botao_imprimir_termo(empresa, nome, matricula, cargo, setor, cpf, cnpj=""):
+    html_termo = gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj)
+
+    st.markdown("---")
+    st.markdown("#### 📄 Documento Oficial")
+
+    with st.expander(f"🖨️ Clique para visualizar/imprimir o Termo de Adesão ({nome})"):
+        components.html(html_termo, height=520, scrolling=True)
