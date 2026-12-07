@@ -37,10 +37,28 @@ def _exibir_termo_adesao_pdf(
     tipo_credencial="PIN / Biometria",
     hash_cadastro="",
     key_prefix="termo_func",
+    cnpj_empresa="",
 ):
     data_emissao = datetime.now().strftime("%d/%m/%Y %H:%M")
     nome_limpo = str(nome_func or "").strip()
     empresa_limpa = str(empresa_nome or "Empresa").strip()
+    cnpj_limpo = str(cnpj_empresa or "").strip()
+
+    # Tenta buscar o CNPJ da empresa no banco caso não tenha sido passado
+    if not cnpj_limpo and db_name and empresa_limpa:
+        try:
+            conn_emp = sqlite3.connect(db_name, timeout=10.0)
+            cur_emp = conn_emp.cursor()
+            cur_emp.execute(
+                "SELECT cnpj FROM empresas WHERE empresa = ? OR razao_social = ? LIMIT 1",
+                (empresa_limpa, empresa_limpa),
+            )
+            row_emp = cur_emp.fetchone()
+            conn_emp.close()
+            if row_emp and row_emp[0]:
+                cnpj_limpo = str(row_emp[0]).strip()
+        except Exception:
+            pass
 
     html_termo = f"""
     <!DOCTYPE html>
@@ -49,40 +67,61 @@ def _exibir_termo_adesao_pdf(
     <meta charset="UTF-8">
     <title>Termo de Adesão - {nome_limpo}</title>
     <style>
-        @page {{ size: A4 portrait; margin: 14mm; }}
-        body {{ font-family: Arial, sans-serif; font-size: 11px; color: #111; line-height: 1.45; }}
-        h2 {{ text-align: center; font-size: 14px; margin-bottom: 12px; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 6px; }}
-        .box-dados {{ border: 1px solid #444; padding: 8px 10px; margin-bottom: 12px; background: #fafafa; font-size: 10.5px; }}
-        p {{ text-align: justify; margin: 7px 0; }}
-        .assinatura {{ margin-top: 28px; text-align: center; }}
-        .linha-ass {{ display: inline-block; width: 340px; border-top: 1px solid #000; padding-top: 4px; font-weight: bold; }}
-        .hash-box {{ margin-top: 14px; font-size: 8.5px; color: #444; font-family: monospace; word-break: break-all; border-top: 1px dashed #999; padding-top: 6px; }}
+        @page {{ size: A4 portrait; margin: 15mm; }}
+        body {{ font-family: Arial, sans-serif; font-size: 11.5px; color: #111; line-height: 1.5; }}
+        h2 {{ text-align: center; font-size: 13.5px; margin-bottom: 14px; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 6px; }}
+        .box-dados {{ border: 1px solid #444; padding: 10px 12px; margin-bottom: 14px; background: #fafafa; font-size: 11px; line-height: 1.65; }}
+        .secao-titulo {{ font-weight: bold; margin-top: 12px; margin-bottom: 4px; text-transform: uppercase; font-size: 11.5px; }}
+        p {{ text-align: justify; margin: 6px 0; }}
+        ul {{ margin: 6px 0 10px 20px; padding: 0; }}
+        li {{ text-align: justify; margin-bottom: 4px; }}
+        .local-data {{ margin-top: 22px; text-align: left; }}
+        .assinatura {{ margin-top: 38px; text-align: center; }}
+        .linha-ass {{ display: inline-block; width: 360px; border-top: 1px solid #000; padding-top: 4px; font-weight: bold; }}
+        .hash-box {{ margin-top: 18px; font-size: 8.5px; color: #555; font-family: monospace; word-break: break-all; border-top: 1px dashed #999; padding-top: 6px; }}
     </style>
     </head>
     <body>
-        <h2>Termo de Adesão ao Controle Eletrônico de Entrega de EPI</h2>
+        <h2>TERMO DE ADESÃO AO REGISTRO ELETRÔNICO DE ENTREGA DE EPI E CIÊNCIA LGPD</h2>
+
         <div class="box-dados">
-            <b>Empresa:</b> {empresa_limpa}<br>
-            <b>Colaborador(a):</b> {nome_limpo}<br>
-            <b>Matrícula:</b> {matricula or "—"} &nbsp;|&nbsp; <b>CPF:</b> {cpf or "—"}<br>
-            <b>Cargo:</b> {cargo or "—"} &nbsp;|&nbsp; <b>Setor:</b> {setor or "—"}<br>
-            <b>Credencial Vinculada:</b> {tipo_credencial} &nbsp;|&nbsp; <b>Registrado em:</b> {data_emissao}
+            <b>EMPRESA EMPREGADORA:</b> {empresa_limpa}<br>
+            <b>CNPJ:</b> {cnpj_limpo or "____________________________________________________"}<br><br>
+            <b>COLABORADOR(A):</b> {nome_limpo}<br>
+            <b>CPF:</b> {cpf or "___________________________"} &nbsp;|&nbsp;
+            <b>CARGO/FUNÇÃO:</b> {cargo or "___________________________"}
+            {f"<br><b>MATRÍCULA:</b> {matricula} &nbsp;|&nbsp; <b>SETOR:</b> {setor or '—'}" if matricula or setor else ""}
         </div>
-        <p>Por meio deste instrumento, o(a) colaborador(a) acima qualificado(a) acorda e adere voluntariamente ao sistema informatizado de gestão e registro de entrega de Equipamentos de Proteção Individual (EPI) adotado pela empresa, em conformidade com a <b>NR-06</b>, a <b>Lei nº 14.063/2020</b> e a <b>LGPD (Lei nº 13.709/2018)</b>, mediante assinatura eletrônica por <b>validação biométrica</b> e, em caráter de redundância/contingência, por <b>senha numérica pessoal e intransferível (PIN de 4 dígitos)</b>.</p>
-        <p><b>1. Da Validade Jurídica e Integridade:</b> As partes reconhecem expressamente que o registro de entrega de EPI efetuado por meio de validação biométrica ou pela digitação do PIN pessoal possui plena validade jurídica e probatória para fins de comprovação de entrega e recebimento de EPIs, equiparando-se à assinatura eletrônica conforme a legislação aplicável e as diretrizes de Segurança e Saúde no Trabalho (SST), acompanhado de registro de data/hora e código de integridade (hash SHA-256) no log do sistema.</p>
-        <p><b>2. Da Confidencialidade, Guarda e Uso Pessoal:</b> O(A) colaborador(a) compromete-se a manter sua senha (PIN) em absoluto sigilo, sendo pessoalmente responsável por todas as operações realizadas com a sua credencial. É expressamente vedada a transmissão ou revelação da senha a terceiros, bem como a utilização da biometria ou do PIN por outra pessoa em seu nome.</p>
-        <p><b>3. Da Comunicação de Falhas, Perda ou Suspeita:</b> Em caso de perda, esquecimento, suspeita de comprometimento do sigilo da senha (PIN), alteração biométrica ou falha técnica na validação, o(a) colaborador(a) obriga-se a comunicar imediatamente o setor responsável (SST / RH / Almoxarifado) para bloqueio, redefinição do código ou adoção do fluxo de contingência previsto.</p>
-        <p><b>4. Da Correção de Lançamentos:</b> O(A) colaborador(a) declara estar ciente de que registros já validados eletronicamente não são editados diretamente de forma retroativa; eventuais lançamentos incorretos serão tratados por meio de exclusão/estorno formal e novo lançamento devidamente validado.</p>
-        <p><b>5. Da Proteção de Dados (LGPD):</b> Os dados cadastrais, registros de validação e logs gerados serão tratados exclusivamente para finalidades de Segurança e Saúde no Trabalho, prevenção de acidentes, auditoria e cumprimento de obrigações legais.</p>
-        <p>E por estar de acordo com os termos e condições aqui estabelecidos, o(a) colaborador(a) assina o presente termo para que surta seus efeitos legais.</p>
-        <div style="margin-top: 16px; text-align: right;">
-            Piraquara - PR, _____ de ___________________ de 20_____.
+
+        <div class="secao-titulo">1. OBJETO E VALIDADE JURÍDICA (NR-06 e Lei nº 14.063/2020)</div>
+        <p>Pelo presente termo, o(a) COLABORADOR(A) acima identificado(a) adere formalmente ao sistema eletrônico de controle, entrega e devolução de Equipamentos de Proteção Individual (EPIs) utilizado pela EMPRESA, em conformidade com a Norma Regulamentadora nº 06 (NR-06) do Ministério do Trabalho e Emprego e com a Lei nº 14.063/2020 (Assinatura Eletrônica Avançada).</p>
+
+        <div class="secao-titulo">2. MÉTODOS DE ASSINATURA ELETRÔNICA</div>
+        <p>O(A) COLABORADOR(A) declara estar ciente e de acordo que cada retirada ou devolução de EPI será confirmada eletronicamente mediante:</p>
+        <p style="margin-left: 14px;">
+            <b>a)</b> Validação Biométrica (impressão digital vinculada ao seu cadastro); ou<br>
+            <b>b)</b> Senha Pessoal Intransferível (PIN de 4 dígitos), utilizada como redundância em caso de indisponibilidade do leitor biométrico ou desgaste temporário da digital.
+        </p>
+        <p>O(A) COLABORADOR(A) compromete-se a manter seu PIN pessoal em sigilo absoluto, não o compartilhando com terceiros, colegas ou supervisores.</p>
+
+        <div class="secao-titulo">3. PROTEÇÃO DE DADOS PESSOAIS E BIOMETRIA (LGPD – Lei nº 13.709/2018)</div>
+        <p>Em atendimento à Lei Geral de Proteção de Dados (art. 5º, II e art. 11, II, "a"), o(a) COLABORADOR(A) fica ciente de que:</p>
+        <ul>
+            <li>O sistema não armazena imagem da impressão digital, utilizando apenas código criptográfico (template/credencial) irreversível;</li>
+            <li>Os dados coletados têm finalidade exclusiva de cumprir obrigação legal trabalhista e previdenciária (comprovação de fornecimento, uso e devolução de EPIs);</li>
+            <li>As informações permanecerão armazenadas em ambiente protegido por criptografia e controle de acesso pelo prazo legal exigido pela legislação trabalhista e previdenciária.</li>
+        </ul>
+
+        <div class="local-data">
+            Local e Data: _______________________, ____ de ______________ de 20____.
         </div>
+
         <div class="assinatura">
-            <div class="linha-ass">{nome_limpo}<br><span style="font-weight:normal; font-size:10px;">Colaborador(a)</span></div>
+            <div class="linha-ass">{nome_limpo}<br><span style="font-weight:normal; font-size:10px;">Assinatura do(a) Colaborador(a)</span></div>
         </div>
+
         <div class="hash-box">
-            Hash de Integridade do Cadastro (SHA-256): {hash_cadastro or "Gerado no registro da credencial"}
+            Emitido em: {data_emissao} | Credencial: {tipo_credencial} | Hash: {hash_cadastro or "Gerado no registro da credencial"}
         </div>
     </body>
     </html>
