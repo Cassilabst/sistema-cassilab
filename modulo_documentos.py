@@ -414,9 +414,43 @@ def renderizar_botao_imprimir_termo(
         empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj, local=local, logo_url=logo_url
     )
 
+    html_b64 = base64.b64encode(html_termo.encode("utf-8")).decode("ascii")
+
+    script_imprimir = f"""
+    <div style="text-align: right; margin: 4px 0 8px 0;">
+        <button id="btnPrintTermo" style="
+            padding: 8px 16px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 6px;
+            border: 1px solid #333;
+            background-color: #ffffff;
+            color: #111111;
+        ">🖨️ Imprimir Termo</button>
+    </div>
+    <script>
+        document.getElementById("btnPrintTermo").addEventListener("click", function() {{
+            const bytes = Uint8Array.from(atob("{html_b64}"), c => c.charCodeAt(0));
+            const htmlDecodificado = new TextDecoder("utf-8").decode(bytes);
+            const win = window.open("", "_blank");
+            if (win) {{
+                win.document.open();
+                win.document.write(htmlDecodificado);
+                win.document.close();
+                win.focus();
+                setTimeout(function() {{ win.print(); }}, 350);
+            }} else {{
+                alert("Permita pop-ups para este site no navegador para abrir a janela de impressão.");
+            }}
+        }});
+    </script>
+    """
+
     st.markdown("---")
     st.markdown("#### 📄 Documento Oficial")
 
-    with st.expander(f"🖨️ Visualizar Termo de Adesão ({nome})", expanded=True):
-        st.caption("Para salvar em PDF ou imprimir: pressione Ctrl + P (ou Cmd + P no Mac) e escolha 'Salvar como PDF' ou sua impressora.")
+    components.html(script_imprimir, height=52)
+
+    with st.expander(f"👁️ Visualizar Termo de Adesão ({nome})", expanded=True):
         components.html(html_termo, height=620, scrolling=True)
