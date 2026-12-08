@@ -847,13 +847,14 @@ def dialog_editar_funcionario(id_alvo):
             st.markdown("---")
             cnpj_emp_termo = ""
             local_emp_termo = ""
+            logo_emp_termo = ""
             try:
                 conn_emp = sqlite_original.connect(DB_NAME, timeout=10.0)
                 cur_emp = conn_emp.cursor()
                 cur_emp.execute("PRAGMA table_info(empresas)")
                 cols_emp = [r[1].lower() for r in cur_emp.fetchall()]
                 campos_select = ["cnpj"]
-                for col_cand in ["endereco", "cidade", "municipio", "uf", "estado"]:
+                for col_cand in ["endereco", "cidade", "municipio", "uf", "estado", "logo", "logo_url", "url_logo", "imagem"]:
                     if col_cand in cols_emp:
                         campos_select.append(col_cand)
 
@@ -878,10 +879,15 @@ def dialog_editar_funcionario(id_alvo):
                         partes_local.append(str(dados_emp["endereco"]).strip())
 
                     local_emp_termo = " - ".join([p for p in partes_local if p])
+
+                    for col_logo in ["logo", "logo_url", "url_logo", "imagem"]:
+                        val_logo = str(dados_emp.get(col_logo) or "").strip()
+                        if val_logo:
+                            logo_emp_termo = val_logo
+                            break
             except Exception:
                 pass
 
-            # CHAMADA DO BOTÃO DE IMPRESSÃO DO TERMO DENTRO DO MODAL:
             renderizar_botao_imprimir_termo(
                 empresa=f_emp,
                 nome=f_nome,
@@ -891,6 +897,7 @@ def dialog_editar_funcionario(id_alvo):
                 cpf=f_cpf,
                 cnpj=cnpj_emp_termo,
                 local=local_emp_termo,
+                logo_url=logo_emp_termo,
             )
 
             if st.form_submit_button("💾 Salvar Alterações", use_container_width=True):
