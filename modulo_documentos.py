@@ -376,8 +376,24 @@ def renderizar_botao_imprimir_termo(empresa, nome, matricula, cargo, setor, cpf,
         empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj, local=local
     )
 
+    html_com_impressao = html_termo.replace(
+        "<body>",
+        """<body>
+        <div class="no-print" style="text-align: right; margin-bottom: 12px;">
+            <button onclick="window.print()" style="padding: 8px 14px; font-size: 13px; cursor: pointer; border-radius: 6px; border: 1px solid #333; background: #f0f2f6;">
+                🖨️ Imprimir Termo
+            </button>
+        </div>
+        <style>
+            @media print {
+                .no-print { display: none !important; }
+            }
+        </style>""",
+        1,
+    )
+
     st.markdown("---")
     st.markdown("#### 📄 Documento Oficial")
 
     with st.expander(f"🖨️ Clique para visualizar/imprimir o Termo de Adesão ({nome})"):
-        components.html(html_termo, height=520, scrolling=True)
+        components.html(html_com_impressao, height=560, scrolling=True)
