@@ -273,12 +273,32 @@ def renderizar_aba_documentos(
         st.info("ℹ️ Nenhum documento cadastrado.")
 
 
-def gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=""):
+def _formatar_data_extenso_ptbr(dt_obj):
+    meses = {
+        1: "janeiro",
+        2: "fevereiro",
+        3: "março",
+        4: "abril",
+        5: "maio",
+        6: "junho",
+        7: "julho",
+        8: "agosto",
+        9: "setembro",
+        10: "outubro",
+        11: "novembro",
+        12: "dezembro",
+    }
+    return f"{dt_obj.day:02d} de {meses.get(dt_obj.month, '')} de {dt_obj.year}"
+
+
+def gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj="", local=""):
     empresa_limpa = empresa or "Empresa"
     nome_limpo = nome or ""
     cnpj_limpo = cnpj or "____________________________________________________"
     cpf_limpo = cpf or "___________________________"
     cargo_limpo = cargo or "___________________________"
+    local_limpo = (str(local or "").strip()) or (str(empresa or "").strip()) or "Local não informado"
+    data_hoje_extenso = _formatar_data_extenso_ptbr(datetime.now())
     mat_str = str(matricula or "").strip()
     setor_str = str(setor or "").strip()
     extra_info = (
@@ -339,7 +359,7 @@ def gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=""
         </ul>
 
         <div class="local-data">
-            Local e Data: _______________________, ____ de ______________ de 20____.
+            <b>Local e Data:</b> {local_limpo}, {data_hoje_extenso}.
         </div>
 
         <div class="assinatura">
@@ -351,8 +371,10 @@ def gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=""
     return html_content
 
 
-def renderizar_botao_imprimir_termo(empresa, nome, matricula, cargo, setor, cpf, cnpj=""):
-    html_termo = gerar_html_termo_adesao(empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj)
+def renderizar_botao_imprimir_termo(empresa, nome, matricula, cargo, setor, cpf, cnpj="", local=""):
+    html_termo = gerar_html_termo_adesao(
+        empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj, local=local
+    )
 
     st.markdown("---")
     st.markdown("#### 📄 Documento Oficial")
