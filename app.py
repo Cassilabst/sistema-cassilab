@@ -845,6 +845,42 @@ def dialog_editar_funcionario(id_alvo):
             novo_termo = st.checkbox("Termo de Adesão ao EPI Eletrônico Assinado", value=bool(f_termo), key=f"chk_termo_{id_alvo}")
 
             st.markdown("---")
+            cnpj_emp_termo = ""
+            local_emp_termo = ""
+            try:
+                conn_emp = sqlite_original.connect(DB_NAME, timeout=10.0)
+                cur_emp = conn_emp.cursor()
+                cur_emp.execute("PRAGMA table_info(empresas)")
+                cols_emp = [r[1].lower() for r in cur_emp.fetchall()]
+                campos_select = ["cnpj"]
+                for col_cand in ["endereco", "cidade", "municipio", "uf", "estado"]:
+                    if col_cand in cols_emp:
+                        campos_select.append(col_cand)
+
+                cur_emp.execute(
+                    f"SELECT {', '.join(campos_select)} FROM empresas WHERE LOWER(TRIM(nome_empresa)) = LOWER(TRIM(?)) LIMIT 1",
+                    (f_emp,),
+                )
+                row_emp = cur_emp.fetchone()
+                conn_emp.close()
+
+                if row_emp:
+                    dados_emp = dict(zip(campos_select, row_emp))
+                    if dados_emp.get("cnpj"):
+                        cnpj_emp_termo = formatar_cnpj(dados_emp["cnpj"])
+
+                    partes_local = []
+                    if dados_emp.get("cidade") or dados_emp.get("municipio"):
+                        cid = str(dados_emp.get("cidade") or dados_emp.get("municipio")).strip()
+                        uf = str(dados_emp.get("uf") or dados_emp.get("estado") or "").strip()
+                        partes_local.append(f"{cid} - {uf}" if uf else cid)
+                    elif dados_emp.get("endereco"):
+                        partes_local.append(str(dados_emp["endereco"]).strip())
+
+                    local_emp_termo = " - ".join([p for p in partes_local if p])
+            except Exception:
+                pass
+
             # CHAMADA DO BOTÃO DE IMPRESSÃO DO TERMO DENTRO DO MODAL:
             renderizar_botao_imprimir_termo(
                 empresa=f_emp,
@@ -853,14 +889,16 @@ def dialog_editar_funcionario(id_alvo):
                 cargo=f_cargo,
                 setor=f_setor,
                 cpf=f_cpf,
+                cnpj=cnpj_emp_termo,
+                local=local_emp_termo,
             )
 
             if st.form_submit_button("💾 Salvar Alterações", use_container_width=True):
                 dt_adm_fmt = formatar_data_flexivel_local(nova_data_adm)
                 dt_nasc_fmt = formatar_data_flexivel_local(nova_data_nasc)
-                
+
                 pin_para_salvar = str(novo_pin_input).strip()
-                
+
                 # Validação do PIN (se preenchido, deve ter 4 dígitos numéricos)
                 if pin_para_salvar and not (len(pin_para_salvar) == 4 and pin_para_salvar.isdigit()):
                     st.error("⚠️ O PIN deve conter exatamente 4 dígitos numéricos.")
@@ -888,7 +926,7 @@ def dialog_editar_funcionario(id_alvo):
                     )
                     conn.commit()
                     conn.close()
-                    
+
                     st.session_state["modal_edit_func_id"] = None
                     st.session_state["last_sel_func_id"] = None
                     st.session_state["msg_sucesso"] = "✅ Alterações salvas com sucesso!"
