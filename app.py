@@ -853,38 +853,27 @@ def dialog_editar_funcionario(id_alvo):
                 cur_emp = conn_emp.cursor()
                 cur_emp.execute("PRAGMA table_info(empresas)")
                 cols_emp = [r[1].lower() for r in cur_emp.fetchall()]
-                campos_select = ["cnpj"]
-                for col_cand in ["endereco", "cidade", "municipio", "uf", "estado", "logo", "logo_url", "url_logo", "imagem"]:
-                    if col_cand in cols_emp:
-                        campos_select.append(col_cand)
+                select_cols = ["cnpj", "cidade", "endereco"]
+                if "logo_empresa" in cols_emp:
+                    select_cols.append("logo_empresa")
 
                 cur_emp.execute(
-                    f"SELECT {', '.join(campos_select)} FROM empresas WHERE LOWER(TRIM(nome_empresa)) = LOWER(TRIM(?)) LIMIT 1",
+                    f"SELECT {', '.join(select_cols)} FROM empresas WHERE LOWER(TRIM(nome_empresa)) = LOWER(TRIM(?)) LIMIT 1",
                     (f_emp,),
                 )
                 row_emp = cur_emp.fetchone()
                 conn_emp.close()
 
                 if row_emp:
-                    dados_emp = dict(zip(campos_select, row_emp))
+                    dados_emp = dict(zip(select_cols, row_emp))
                     if dados_emp.get("cnpj"):
                         cnpj_emp_termo = formatar_cnpj(dados_emp["cnpj"])
-
-                    partes_local = []
-                    if dados_emp.get("cidade") or dados_emp.get("municipio"):
-                        cid = str(dados_emp.get("cidade") or dados_emp.get("municipio")).strip()
-                        uf = str(dados_emp.get("uf") or dados_emp.get("estado") or "").strip()
-                        partes_local.append(f"{cid} - {uf}" if uf else cid)
-                    elif dados_emp.get("endereco"):
-                        partes_local.append(str(dados_emp["endereco"]).strip())
-
-                    local_emp_termo = " - ".join([p for p in partes_local if p])
-
-                    for col_logo in ["logo", "logo_url", "url_logo", "imagem"]:
-                        val_logo = str(dados_emp.get(col_logo) or "").strip()
-                        if val_logo:
-                            logo_emp_termo = val_logo
-                            break
+                    if dados_emp.get("cidade") and str(dados_emp["cidade"]).strip():
+                        local_emp_termo = str(dados_emp["cidade"]).strip()
+                    elif dados_emp.get("endereco") and str(dados_emp["endereco"]).strip():
+                        local_emp_termo = str(dados_emp["endereco"]).strip()
+                    if dados_emp.get("logo_empresa"):
+                        logo_emp_termo = str(dados_emp["logo_empresa"]).strip()
             except Exception:
                 pass
 
