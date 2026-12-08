@@ -376,24 +376,30 @@ def renderizar_botao_imprimir_termo(empresa, nome, matricula, cargo, setor, cpf,
         empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj, local=local
     )
 
-    html_com_impressao = html_termo.replace(
-        "<body>",
-        """<body>
-        <div class="no-print" style="text-align: right; margin-bottom: 12px;">
-            <button onclick="window.print()" style="padding: 8px 14px; font-size: 13px; cursor: pointer; border-radius: 6px; border: 1px solid #333; background: #f0f2f6;">
-                🖨️ Imprimir Termo
+    botao_html = """
+        <div class="no-print" style="text-align: right; margin-bottom: 14px;">
+            <button onclick="window.print()" style="padding: 8px 16px; font-size: 13px; font-weight: bold; cursor: pointer; border-radius: 6px; border: 1px solid #222; background: #e8eef5; color: #111;">
+                🖨️ Imprimir / Salvar PDF
             </button>
         </div>
         <style>
             @media print {
                 .no-print { display: none !important; }
             }
-        </style>""",
-        1,
-    )
+        </style>
+    """
+    html_pronto = html_termo.replace("<body>", f"<body>{botao_html}", 1)
+    html_b64 = base64.b64encode(html_pronto.encode("utf-8")).decode("ascii")
+    data_uri = f"data:text/html;charset=utf-8;base64,{html_b64}"
 
     st.markdown("---")
     st.markdown("#### 📄 Documento Oficial")
 
-    with st.expander(f"🖨️ Clique para visualizar/imprimir o Termo de Adesão ({nome})"):
-        components.html(html_com_impressao, height=560, scrolling=True)
+    st.link_button(
+        "🖨️ Abrir Termo em Nova Aba para Imprimir",
+        url=data_uri,
+        use_container_width=True,
+    )
+
+    with st.expander(f"👁️ Pré-visualizar Termo de Adesão ({nome})"):
+        components.html(html_termo, height=520, scrolling=True)
