@@ -414,30 +414,9 @@ def renderizar_botao_imprimir_termo(
         empresa, nome, matricula, cargo, setor, cpf, cnpj=cnpj, local=local, logo_url=logo_url
     )
 
-    botao_html = """
-        <div class="no-print" style="text-align: right; margin-bottom: 10px;">
-            <button onclick="window.print()" style="padding: 7px 14px; font-size: 12px; font-weight: bold; cursor: pointer; border-radius: 6px; border: 1px solid #222; background: #e8eef5; color: #111;">
-                🖨️ Imprimir / Salvar PDF
-            </button>
-        </div>
-        <style>
-            @media print {
-                .no-print { display: none !important; }
-            }
-        </style>
-    """
-    html_pronto = html_termo.replace("<body>", f"<body>{botao_html}", 1)
-    html_b64 = base64.b64encode(html_pronto.encode("utf-8")).decode("ascii")
-    data_uri = f"data:text/html;charset=utf-8;base64,{html_b64}"
-
     st.markdown("---")
     st.markdown("#### 📄 Documento Oficial")
 
-    st.link_button(
-        "🖨️ Abrir Termo em Nova Aba para Imprimir",
-        url=data_uri,
-        use_container_width=True,
-    )
-
-    with st.expander(f"👁️ Pré-visualizar Termo de Adesão ({nome})"):
-        components.html(html_termo, height=540, scrolling=True)
+    with st.expander(f"🖨️ Visualizar Termo de Adesão ({nome})", expanded=True):
+        st.caption("Para salvar em PDF ou imprimir: pressione Ctrl + P (ou Cmd + P no Mac) e escolha 'Salvar como PDF' ou sua impressora.")
+        components.html(html_termo, height=620, scrolling=True)
