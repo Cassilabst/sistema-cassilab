@@ -2563,6 +2563,7 @@ if st.session_state.get("is_admin", False):
         "Controle de EPIs",
         "Controle de Extintores",
         "Controle de Documentos",
+        "Acervo Técnico",
         "Alterar Senha",
         "Serviços Realizados",
         "Administração",
@@ -2583,6 +2584,7 @@ else:
         "Controle de EPIs",
         "Controle de Extintores",
         "Controle de Documentos",
+        "Acervo Técnico",
         "Alterar Senha",
         "Relatórios Consolidados",
         "Emissor de Ordem de Serviço",
@@ -4683,4 +4685,15 @@ elif menu == "Controle de Extintores":
         perfil_usuario="admin" if is_admin else "cliente",
         empresa_usuario_id=str(empresa_selecionada_menu) if empresa_selecionada_menu else None,
         db_path=DB_NAME,
+    )
+
+# ==========================================
+# ACERVO TÉCNICO SST
+# ==========================================
+elif menu == "Acervo Técnico":
+    renderizar_modulo_acervo(
+        DB_NAME=DB_NAME,
+        is_admin=is_admin,
+        emp_usuario=emp_usuario,
+        registrar_log_func=registrar_log if "registrar_log" in globals() else None,
     )
