@@ -638,6 +638,95 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
                     else:
                         st.warning("Marque a caixa de confirmação para excluir.")
 
+def _atualizar_documento_acervo(
+    db_name: str,
+    doc_id: int,
+    titulo: str,
+    tipo_documento: str,
+    pasta: str,
+    versao: str,
+    data_emissao: str,
+    empresa: str,
+    status_vigencia: str,
+) -> None:
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            UPDATE acervo_documentos
+            SET titulo = ?,
+                tipo_documento = ?,
+                pasta = ?,
+                versao = ?,
+                data_emissao = ?,
+                empresa = ?,
+                status_vigencia = ?
+            WHERE id = ?
+            """,
+            (
+                titulo.strip(),
+                tipo_documento.strip(),
+                pasta.strip(),
+                versao.strip(),
+                data_emissao.strip(),
+                empresa.strip(),
+                status_vigencia.strip(),
+                int(doc_id),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+        def _renderizar_editor_documento(
+    row: pd.Series,
+    db_name: str,
+    registrar_log_func=None,
+) -> None:
+    doc_id = int(row["id"])
+    with st.expander(f"✏️ Editar dados — {row['titulo']} ({row['versao']})", expanded=False):
+        with st.form(key=f"form_edit_doc_{doc_id}"):
+            c1, c2 = st.columns(2)
+            novo_titulo = c1.text_input("Título", value=str(row.get("titulo") or ""))
+            novo_tipo = c2.text_input("Tipo de documento", value=str(row.get("tipo_documento") or ""))
+
+            lista_pastas = list(PASTAS_ACERVO.keys()) if "PASTAS_ACERVO" in globals() else [str(row.get("pasta") or "Geral")]
+            pasta_atual = str(row.get("pasta") or lista_pastas[0])
+            idx_pasta = lista_pastas.index(pasta_atual) if pasta_atual in lista_pastas else 0
+            nova_pasta = c1.selectbox("Pasta", options=lista_pastas, index=idx_pasta)
+
+            nova_versao = c2.text_input("Versão", value=str(row.get("versao") or "v1"))
+            nova_data = c1.text_input("Data de emissão", value=str(row.get("data_emissao") or ""))
+            nova_empresa = c2.text_input("Empresa", value=str(row.get("empresa") or ""))
+
+            opcoes_vig = ["vigente", "historico"]
+            vig_atual = str(row.get("status_vigencia") or "vigente").strip().lower()
+            idx_vig = opcoes_vig.index(vig_atual) if vig_atual in opcoes_vig else 0
+            nova_vig = st.selectbox("Status de vigência", options=opcoes_vig, index=idx_vig)
+
+            salvar = st.form_submit_button("💾 Salvar alterações", use_container_width=True)
+            if salvar:
+                if not novo_titulo.strip():
+                    st.error("O título não pode ficar vazio.")
+                else:
+                    _atualizar_documento_acervo(
+                        db_name=db_name,
+                        doc_id=doc_id,
+                        titulo=novo_titulo,
+                        tipo_documento=novo_tipo,
+                        pasta=nova_pasta,
+                        versao=nova_versao,
+                        data_emissao=nova_data,
+                        empresa=nova_empresa,
+                        status_vigencia=nova_vig,
+                    )
+                    if callable(registrar_log_func):
+                        registrar_log_func(
+                            "EDITAR_DOCUMENTO_ACERVO",
+                            f"ID {doc_id}: {novo_titulo.strip()} ({nova_versao.strip()})",
+                        )
+                    st.success("Dados atualizados.")
+                    st.rerun()
 
 def renderizar_modulo_acervo(
     DB_NAME: str,
