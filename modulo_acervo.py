@@ -64,18 +64,22 @@ def _obter_pasta_base_acervo() -> str:
     os.makedirs(base, exist_ok=True)
     return base
 
-def _ordenar_df_por_versao_desc(df_in: pd.DataFrame) -> pd.DataFrame:
+def _ordenar_por_versao_desc(df_in: pd.DataFrame) -> pd.DataFrame:
     if df_in is None or df_in.empty:
         return df_in
 
     def _num_ver(val) -> int:
-        m = re.search(r"(\d+)", str(val or ""))
+        m = re.search(r"v?\s*(\d+)", str(val or ""), flags=re.IGNORECASE)
         return int(m.group(1)) if m else 0
 
     aux = df_in.copy()
     aux["_ver_num"] = aux["versao"].apply(_num_ver)
     aux["_id_num"] = pd.to_numeric(aux["id"], errors="coerce").fillna(0)
-    aux = aux.sort_values(by=["_ver_num", "_id_num"], ascending=[False, False])
+    aux = aux.sort_values(
+        by=["_ver_num", "_id_num"],
+        ascending=[False, False],
+        kind="mergesort",
+    )
     return aux.drop(columns=["_ver_num", "_id_num"])
 
 def _sanitizar_nome_arquivo(texto: str) -> str:
