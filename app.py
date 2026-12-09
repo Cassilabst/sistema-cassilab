@@ -19,6 +19,7 @@ import shutil
 from normas import renderizar_aba_normas
 from modulo_checklist import renderizar_modulo_checklist
 from modulo_extintores_hidrantes import render_controle_extintores
+from modulo_acervo import renderizar_modulo_acervo
 
 # --- CONFIGURAÇÃO PARA RENDER COM SQLITE LOCAL PERSISTENTE ---
 if os.path.exists("/data"):
