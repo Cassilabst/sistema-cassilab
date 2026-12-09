@@ -40,6 +40,13 @@ PASTAS_ACERVO = {
         "Avaliação Ergonômica Preliminar / Postos",
         "Outro",
     ],
+    "CIPA": [
+        "Edital / Eleição / Posse",
+        "Atas de Reunião",
+        "Calendário Anual / Plano de Trabalho",
+        "SIPAT / Treinamento CIPA",
+        "Outro",
+    ],
     "Acidentes e Ocorrências": [
         "Relatório de Investigação de Acidente",
         "Análise de Incidente / Quase Acidente",
@@ -57,6 +64,19 @@ def _obter_pasta_base_acervo() -> str:
     os.makedirs(base, exist_ok=True)
     return base
 
+def _ordenar_df_por_versao_desc(df_in: pd.DataFrame) -> pd.DataFrame:
+    if df_in is None or df_in.empty:
+        return df_in
+
+    def _num_ver(val) -> int:
+        m = re.search(r"(\d+)", str(val or ""))
+        return int(m.group(1)) if m else 0
+
+    aux = df_in.copy()
+    aux["_ver_num"] = aux["versao"].apply(_num_ver)
+    aux["_id_num"] = pd.to_numeric(aux["id"], errors="coerce").fillna(0)
+    aux = aux.sort_values(by=["_ver_num", "_id_num"], ascending=[False, False])
+    return aux.drop(columns=["_ver_num", "_id_num"])
 
 def _sanitizar_nome_arquivo(texto: str) -> str:
     limpo = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(texto or "").strip())
@@ -364,21 +384,34 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str) -> None:
         st.warning("Arquivo PDF não encontrado no disco.")
         return
 
-    with open(caminho_arquivo, "rb") as f:
-        pdf_bytes = f.read()
-
-    b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
-    iframe_html = f"""
-        <iframe
-            src="data:application/pdf;base64,{b64_pdf}"
-            width="100%"
-            height="540"
-            style="border: 1px solid #dcdcdc; border-radius: 6px;"
-            type="application/pdf"
-        ></iframe>
-    """
     st.caption(f"Visualização: **{titulo}**")
-    components.html(iframe_html, height=560)
+
+    if hasattr(st, "pdf"):
+        try:
+            st.pdf(caminho_arquivo, height=540)
+            return
+        except Exception:
+            pass
+
+    with open(caminho_arquivo, "rb") as f:
+        b64_pdf = base64.b64encode(f.read()).decode("utf-8")
+
+    html_pdf = f"""
+        <div style="width:100%;height:540px;border:1px solid #dcdcdc;border-radius:6px;overflow:hidden;">
+            <object
+                data="data:application/pdf;base64,{b64_pdf}"
+                type="application/pdf"
+                width="100%"
+                height="100%"
+            >
+                <p style="padding:16px;font-family:sans-serif;">
+                    Seu navegador bloqueou a prévia embutida deste PDF.
+                    Use o botão <strong>Baixar PDF</strong> ao lado para abrir.
+                </p>
+            </object>
+        </div>
+    """
+    components.html(html_pdf, height=560)
 
 
 def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, registrar_log_func=None) -> None:
