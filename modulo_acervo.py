@@ -384,34 +384,35 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str) -> None:
         st.warning("Arquivo PDF não encontrado no disco.")
         return
 
-    st.caption(f"Visualização: **{titulo}**")
-
-    if hasattr(st, "pdf"):
-        try:
-            st.pdf(caminho_arquivo, height=540)
-            return
-        except Exception:
-            pass
-
     with open(caminho_arquivo, "rb") as f:
-        b64_pdf = base64.b64encode(f.read()).decode("utf-8")
+        pdf_bytes = f.read()
 
-    html_pdf = f"""
-        <div style="width:100%;height:540px;border:1px solid #dcdcdc;border-radius:6px;overflow:hidden;">
-            <object
-                data="data:application/pdf;base64,{b64_pdf}"
-                type="application/pdf"
-                width="100%"
-                height="100%"
+    b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
+    st.caption(f"Documento selecionado: **{titulo}**")
+
+    html_link = f"""
+        <div style="padding:10px 0;">
+            <a
+                href="data:application/pdf;base64,{b64_pdf}"
+                target="_blank"
+                rel="noopener noreferrer"
+                style="
+                    display:inline-block;
+                    padding:8px 14px;
+                    background-color:#1b365d;
+                    color:#ffffff;
+                    text-decoration:none;
+                    border-radius:6px;
+                    font-family:sans-serif;
+                    font-size:14px;
+                    font-weight:600;
+                "
             >
-                <p style="padding:16px;font-family:sans-serif;">
-                    Seu navegador bloqueou a prévia embutida deste PDF.
-                    Use o botão <strong>Baixar PDF</strong> ao lado para abrir.
-                </p>
-            </object>
+                ↗ Abrir PDF em Nova Aba
+            </a>
         </div>
     """
-    components.html(html_pdf, height=560)
+    components.html(html_link, height=55)
 
 
 def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, registrar_log_func=None) -> None:
