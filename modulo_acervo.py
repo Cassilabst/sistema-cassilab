@@ -387,32 +387,30 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str) -> None:
     with open(caminho_arquivo, "rb") as f:
         pdf_bytes = f.read()
 
-    b64_pdf = base64.b64encode(pdf_bytes).decode("utf-8")
     st.caption(f"Documento selecionado: **{titulo}**")
 
-    html_link = f"""
-        <div style="padding:10px 0;">
-            <a
-                href="data:application/pdf;base64,{b64_pdf}"
-                target="_blank"
-                rel="noopener noreferrer"
-                style="
-                    display:inline-block;
-                    padding:8px 14px;
-                    background-color:#1b365d;
-                    color:#ffffff;
-                    text-decoration:none;
-                    border-radius:6px;
-                    font-family:sans-serif;
-                    font-size:14px;
-                    font-weight:600;
-                "
-            >
-                ↗ Abrir PDF em Nova Aba
-            </a>
-        </div>
-    """
-    components.html(html_link, height=55)
+    mostrou_pdf = False
+    if hasattr(st, "pdf"):
+        try:
+            st.pdf(pdf_bytes, height=560)
+            mostrou_pdf = True
+        except Exception:
+            mostrou_pdf = False
+
+    if not mostrou_pdf:
+        st.info(
+            "Este navegador/versão não exibe PDF embutido na tela. "
+            "Use o botão abaixo para abrir/baixar o arquivo normalmente."
+        )
+
+    nome_seguro = _sanitizar_nome_arquivo(titulo or "documento") + ".pdf"
+    st.download_button(
+        label="⬇️ Abrir / Baixar PDF",
+        data=pdf_bytes,
+        file_name=nome_seguro,
+        mime="application/pdf",
+        key=f"dl_prev_{nome_seguro}_{len(pdf_bytes)}",
+    )
 
 
 def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, registrar_log_func=None) -> None:
