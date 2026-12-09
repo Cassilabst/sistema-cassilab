@@ -1,14 +1,16 @@
+import base64
+import io
 import os
 import re
 import sqlite3
 import smtplib
+import zipfile
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-import base64
 
 
 PASTAS_ACERVO = {
