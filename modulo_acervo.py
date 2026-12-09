@@ -84,6 +84,25 @@ def _ordenar_por_versao_desc(df_in: pd.DataFrame) -> pd.DataFrame:
     )
     return aux.drop(columns=["_ver_num", "_id_num"])
 
+def _ordenar_por_tipo_e_versao_desc(df_in: pd.DataFrame) -> pd.DataFrame:
+    if df_in is None or df_in.empty:
+        return df_in
+
+    def _num_ver(val) -> int:
+        m = re.search(r"v?\s*(\d+)", str(val or ""), flags=re.IGNORECASE)
+        return int(m.group(1)) if m else 0
+
+    aux = df_in.copy()
+    aux["_tipo_ord"] = aux["tipo_documento"].fillna(aux["titulo"]).astype(str).str.strip().str.lower()
+    aux["_ver_num"] = aux["versao"].apply(_num_ver)
+    aux["_id_num"] = pd.to_numeric(aux["id"], errors="coerce").fillna(0)
+    aux = aux.sort_values(
+        by=["_tipo_ord", "_ver_num", "_id_num"],
+        ascending=[True, False, False],
+        kind="mergesort",
+    )
+    return aux.drop(columns=["_tipo_ord", "_ver_num", "_id_num"])
+
 def _sanitizar_nome_arquivo(texto: str) -> str:
     limpo = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(texto or "").strip())
     limpo = re.sub(r"_+", "_", limpo).strip("_")
@@ -988,7 +1007,7 @@ def renderizar_modulo_acervo(
             if df_vigentes.empty:
                 st.caption("Nenhum documento marcado como vigente nesta pasta.")
             else:
-                df_vigentes_ord = _ordenar_por_versao_desc(df_vigentes)
+                df_vigentes_ord = _ordenar_por_tipo_e_versao_desc(df_vigentes)
                 for _, r_vig in df_vigentes_ord.iterrows():
                     _renderizar_card_documento(r_vig, is_admin, DB_NAME, registrar_log_func)
 
@@ -1000,6 +1019,6 @@ def renderizar_modulo_acervo(
                 if df_historico.empty:
                     st.caption("Nenhuma versão anterior ou arquivada nesta pasta.")
                 else:
-                    df_historico_ord = _ordenar_por_versao_desc(df_historico)
+                    df_historico_ord = _ordenar_por_tipo_e_versao_desc(df_historico)
                     for _, r_hist in df_historico_ord.iterrows():
                         _renderizar_card_documento(r_hist, is_admin, DB_NAME, registrar_log_func)
