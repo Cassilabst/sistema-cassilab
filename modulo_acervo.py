@@ -391,23 +391,62 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str, chave_sufixo: str = "
         st.error(f"Não foi possível ler o PDF: {e}")
         return
 
-    st.info(
-        f"**{titulo}** — A prévia na tela não está disponível neste navegador. "
-        "Use o botão abaixo para baixar e abrir o PDF."
-    )
+    st.caption(f"Pré-visualização do documento: **{titulo}**")
 
+    # 1) Tenta st.pdf nativo (se a versão do Streamlit suportar)
+    if hasattr(st, "pdf"):
+        try:
+            st.pdf(pdf_bytes, height=560)
+            return
+        except Exception:
+            pass
+
+    # 2) Renderiza as páginas do PDF como imagem para ler na tela sem bloqueio do navegador
+    try:
+        import pypdfium2 as pdfium
+
+        pdf_doc = pdfium.PdfDocument(pdf_bytes)
+        total_paginas = len(pdf_doc)
+
+        sufixo = _sanitizar_nome_arquivo(chave_sufixo) if chave_sufixo else _sanitizar_nome_arquivo(caminho_arquivo)
+        max_ver = st.number_input(
+            "Páginas exibidas na prévia",
+            min_value=1,
+            max_value=max(1, total_paginas),
+            value=min(5, total_paginas),
+            step=1,
+            key=f"qtd_pag_prev_{sufixo}",
+        )
+
+        st.caption(f"Total de páginas no PDF: {total_paginas} | Exibindo até a página {int(max_ver)}")
+
+        for idx in range(int(max_ver)):
+            pagina = pdf_doc[idx]
+            bitmap = pagina.render(scale=1.35)
+            pil_img = bitmap.to_pil()
+            st.image(pil_img, caption=f"Página {idx + 1} de {total_paginas}", use_container_width=True)
+
+        pdf_doc.close()
+        return
+
+    except ImportError:
+        st.warning(
+            "Para exibir as páginas do PDF direto na tela, instale `pypdfium2` no ambiente (`pip install pypdfium2`)."
+        )
+    except Exception as e:
+        st.warning(f"Não foi possível renderizar a prévia na tela: {e}")
+
+    # Fallback final caso falhe a renderização em imagem
     nome_arq = _sanitizar_nome_arquivo(os.path.basename(caminho_arquivo) or titulo or "documento.pdf")
     if not nome_arq.lower().endswith(".pdf"):
         nome_arq += ".pdf"
 
-    sufixo = _sanitizar_nome_arquivo(chave_sufixo) if chave_sufixo else _sanitizar_nome_arquivo(caminho_arquivo)
-
     st.download_button(
-        label="⬇️ Baixar e Abrir PDF",
+        label="⬇️ Baixar PDF",
         data=pdf_bytes,
         file_name=nome_arq,
         mime="application/pdf",
-        key=f"dl_pdf_{sufixo}",
+        key=f"dl_pdf_fallback_{sufixo}",
     )
 
 def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, registrar_log_func=None) -> None:
