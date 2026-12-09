@@ -381,35 +381,39 @@ def _enviar_aviso_email(
 
 def _exibir_preview_pdf(caminho_arquivo: str, titulo: str) -> None:
     if not caminho_arquivo or not os.path.exists(caminho_arquivo):
-        st.warning("Arquivo PDF não encontrado no disco.")
+        st.warning("Arquivo PDF não encontrado no servidor.")
         return
 
-    with open(caminho_arquivo, "rb") as f:
-        pdf_bytes = f.read()
+    try:
+        with open(caminho_arquivo, "rb") as f:
+            pdf_bytes = f.read()
+    except Exception as e:
+        st.error(f"Não foi possível ler o PDF: {e}")
+        return
 
     st.caption(f"Documento selecionado: **{titulo}**")
 
-    mostrou_pdf = False
+    exibiu_embutido = False
     if hasattr(st, "pdf"):
         try:
             st.pdf(pdf_bytes, height=560)
-            mostrou_pdf = True
+            exibiu_embutido = True
         except Exception:
-            mostrou_pdf = False
+            exibiu_embutido = False
 
-    if not mostrou_pdf:
-        st.info(
-            "Este navegador/versão não exibe PDF embutido na tela. "
-            "Use o botão abaixo para abrir/baixar o arquivo normalmente."
-        )
+    if not exibiu_embutido:
+        st.info("A prévia na tela não está disponível neste navegador. Use o botão abaixo para baixar e abrir o PDF.")
 
-    nome_seguro = _sanitizar_nome_arquivo(titulo or "documento") + ".pdf"
+    nome_arq = _sanitizar_nome_arquivo(os.path.basename(caminho_arquivo) or titulo or "documento.pdf")
+    if not nome_arq.lower().endswith(".pdf"):
+        nome_arq += ".pdf"
+
     st.download_button(
-        label="⬇️ Abrir / Baixar PDF",
+        label="⬇️ Baixar PDF",
         data=pdf_bytes,
-        file_name=nome_seguro,
+        file_name=nome_arq,
         mime="application/pdf",
-        key=f"dl_prev_{nome_seguro}_{len(pdf_bytes)}",
+        key=f"dl_pdf_{_sanitizar_nome_arquivo(caminho_arquivo)}",
     )
 
 
