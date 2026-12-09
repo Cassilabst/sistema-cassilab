@@ -521,19 +521,22 @@ def renderizar_modulo_acervo(
 
     empresas_disp = _listar_empresas_disponiveis(DB_NAME, is_admin, emp_usuario)
 
-    if not is_admin and not empresas_disp:
-        st.error("Seu usuário não está vinculado a nenhuma empresa cadastrada. Procure o administrador.")
-        return
+    emp_ativa = (
+        str(st.query_params.get("emp") or "").strip()
+        or str(emp_usuario or "").strip()
+        or str(st.session_state.get("empresa_selecionada") or "").strip()
+        or str(st.session_state.get("empresa_ativa") or "").strip()
+    )
 
     # ==========================================
     # ÁREA DO ADMINISTRADOR: UPLOAD + AVISO
     # ==========================================
     if is_admin:
         with st.expander("📤 Inserir Novo Documento PDF no Acervo", expanded=False):
-            if not empresas_disp:
-                st.warning("Nenhuma empresa encontrada na base. Cadastre uma empresa primeiro.")
+            if not emp_ativa or emp_ativa.lower() in ("todas", "todas as empresas", "geral", "todos"):
+                st.info("Selecione uma empresa em 'Empresa Ativa (Global)' no menu lateral.")
             else:
-                emp_upload = st.selectbox("Empresa Cliente *", options=empresas_disp, key="acervo_emp_up")
+                st.markdown(f"**Empresa:** `{emp_ativa}`")
                 col_p1, col_p2 = st.columns(2)
                 pasta_upload = col_p1.selectbox(
                     "Pasta / Área *",
@@ -552,7 +555,7 @@ def renderizar_modulo_acervo(
                     ).strip()
 
                 versao_sugerida = _proxima_versao(
-                    DB_NAME, emp_upload, pasta_upload, tipo_documento_final or tipo_sel
+                    DB_NAME, emp_ativa, pasta_upload, tipo_documento_final or tipo_sel
                 )
 
                 col_d1, col_d2, col_d3, col_d4 = st.columns([2, 1, 1.2, 1.2])
@@ -607,7 +610,7 @@ def renderizar_modulo_acervo(
 
                 destinatarios_selecionados = []
                 if enviar_aviso_opt == "Sim":
-                    contatos_emp = _buscar_emails_empresa(DB_NAME, emp_upload)
+                    contatos_emp = _buscar_emails_empresa(DB_NAME, emp_ativa)
                     if contatos_emp:
                         opcoes_labels = [f"{c['nome']} <{c['email']}> ({c['origem']})" for c in contatos_emp]
                         escolhidos = st.multiselect(
@@ -643,7 +646,7 @@ def renderizar_modulo_acervo(
 
                         subpasta_fisica = os.path.join(
                             pasta_base,
-                            _sanitizar_nome_arquivo(emp_upload),
+                            _sanitizar_nome_arquivo(emp_ativa),
                             _sanitizar_nome_arquivo(pasta_upload),
                         )
                         os.makedirs(subpasta_fisica, exist_ok=True)
@@ -672,7 +675,7 @@ def renderizar_modulo_acervo(
                                       AND LOWER(TRIM(tipo_documento)) = LOWER(TRIM(?))
                                       AND status_vigencia = 'Vigente'
                                     """,
-                                    (emp_upload, pasta_upload, tipo_limpo),
+                                    (emp_ativa, pasta_upload, tipo_limpo),
                                 )
 
                             cur.execute(
@@ -685,7 +688,7 @@ def renderizar_modulo_acervo(
                                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                 """,
                                 (
-                                    emp_upload,
+                                    emp_ativa,
                                     pasta_upload,
                                     tipo_limpo,
                                     titulo_limpo,
@@ -715,7 +718,7 @@ def renderizar_modulo_acervo(
                                     ok_mail, info_mail = _enviar_aviso_email(
                                         destinatario_nome=dest["nome"],
                                         destinatario_email=dest["email"],
-                                        empresa=emp_upload,
+                                        empresa=emp_ativa,
                                         pasta=pasta_upload,
                                         tipo_doc=tipo_limpo,
                                         titulo=titulo_limpo,
@@ -748,7 +751,7 @@ def renderizar_modulo_acervo(
                         if callable(registrar_log_func):
                             registrar_log_func(
                                 usuario_logado,
-                                emp_upload,
+                                emp_ativa,
                                 f"Inseriu PDF '{titulo_limpo}' ({pasta_upload} / {tipo_limpo} / {versao_limpa} / {status_doc})",
                             )
 
@@ -760,22 +763,9 @@ def renderizar_modulo_acervo(
     st.markdown("---")
 
     # ==========================================
-    # FILTROS E NAVEGAÇÃO POR PASTAS
+    # BUSCA E NAVEGAÇÃO POR PASTAS
     # ==========================================
-    col_f1, col_f2 = st.columns([1.4, 2.0])
-
-    if is_admin:
-        opcoes_filtro_emp = ["Todas as Empresas"] + empresas_disp
-        emp_selecionada = col_f1.selectbox(
-            "Empresa",
-            options=opcoes_filtro_emp,
-            key="acervo_filtro_emp",
-        )
-    else:
-        emp_selecionada = empresas_disp[0]
-        col_f1.text_input("Empresa", value=emp_selecionada, disabled=True, key="acervo_emp_cliente_fixa")
-
-    busca_texto = col_f2.text_input(
+    busca_texto = st.text_input(
         "Buscar documento (título, tipo, versão ou data)",
         placeholder="Ex.: PGR, LTCAT, AET, 2026...",
         key="acervo_busca_txt",
@@ -783,16 +773,16 @@ def renderizar_modulo_acervo(
 
     conn = sqlite3.connect(DB_NAME, timeout=10.0)
     try:
-        if is_admin and emp_selecionada == "Todas as Empresas":
-            df_docs = pd.read_sql(
-                "SELECT * FROM acervo_documentos ORDER BY id DESC",
-                conn,
-            )
-        else:
+        if emp_ativa and emp_ativa.lower() not in ("todas", "todas as empresas", "geral", "todos"):
             df_docs = pd.read_sql(
                 "SELECT * FROM acervo_documentos WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?)) ORDER BY id DESC",
                 conn,
-                params=(emp_selecionada,),
+                params=(emp_ativa,),
+            )
+        else:
+            df_docs = pd.read_sql(
+                "SELECT * FROM acervo_documentos ORDER BY id DESC",
+                conn,
             )
     finally:
         conn.close()
