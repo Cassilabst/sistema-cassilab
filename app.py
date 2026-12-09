@@ -4691,17 +4691,24 @@ elif menu == "Controle de Extintores":
 # ACERVO TÉCNICO SST
 # ==========================================
 elif menu == "Acervo Técnico":
+    admin_ativo = bool(
+        st.session_state.get("is_admin", False)
+        or globals().get("is_admin", False)
+        or str(st.session_state.get("perfil", "")).lower() in ("admin", "administrador")
+    )
+
     empresa_ativa_acervo = (
         emp_usuario
         or st.session_state.get("empresa_selecionada")
         or st.session_state.get("empresa_ativa")
         or st.session_state.get("filtro_empresa")
+        or st.session_state.get("empresa_menu")
         or ""
     )
 
     renderizar_modulo_acervo(
         DB_NAME=DB_NAME,
-        is_admin=is_admin,
+        is_admin=admin_ativo,
         emp_usuario=str(empresa_ativa_acervo).strip(),
         registrar_log_func=registrar_log if "registrar_log" in globals() else None,
     )
