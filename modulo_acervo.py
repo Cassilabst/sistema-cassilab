@@ -546,7 +546,11 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
             if os.path.exists(caminho):
                 with open(caminho, "rb") as f:
                     dados_pdf = f.read()
-                nome_download = nome_orig if nome_orig.lower().endswith(".pdf") else f"{_sanitizar_nome_arquivo(titulo)}_{versao}.pdf"
+                nome_download = (
+                    nome_orig
+                    if nome_orig.lower().endswith(".pdf")
+                    else f"{_sanitizar_nome_arquivo(titulo)}_{versao}.pdf"
+                )
                 st.download_button(
                     label="📥 Baixar PDF",
                     data=dados_pdf,
@@ -569,6 +573,89 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
             _exibir_preview_pdf(caminho, f"{titulo} ({versao})", str(doc_id))
 
         if is_admin:
+            with st.expander("✏️ Editar Campos do Documento (Admin)", expanded=False):
+                with st.form(key=f"form_edit_doc_{doc_id}"):
+                    fe1, fe2 = st.columns(2)
+                    ed_titulo = fe1.text_input("Título", value=titulo)
+                    ed_tipo = fe2.text_input("Tipo de Documento", value=tipo_doc)
+
+                    lista_pastas = (
+                        list(PASTAS_ACERVO.keys())
+                        if "PASTAS_ACERVO" in globals() and PASTAS_ACERVO
+                        else [pasta]
+                    )
+                    if pasta not in lista_pastas:
+                        lista_pastas = [pasta] + lista_pastas
+                    ed_pasta = fe1.selectbox("Pasta", options=lista_pastas, index=lista_pastas.index(pasta))
+
+                    ed_versao = fe2.text_input("Versão", value=versao)
+                    ed_emissao = fe1.text_input("Data de Emissão", value="" if dt_emissao == "—" else dt_emissao)
+                    ed_validade = fe2.text_input("Data de Validade", value=dt_validade)
+                    ed_empresa = fe1.text_input("Empresa", value=empresa)
+
+                    opcoes_sit = ["Vigente", "Histórico"]
+                    idx_sit = 0 if status_vig.lower() == "vigente" else 1
+                    ed_status = fe2.selectbox("Situação", options=opcoes_sit, index=idx_sit)
+                    ed_obs = st.text_area("Observações", value=obs)
+
+                    if st.form_submit_button("💾 Salvar Alterações", use_container_width=True):
+                        if not ed_titulo.strip():
+                            st.error("O título não pode ficar vazio.")
+                        else:
+                            conn = sqlite3.connect(db_name, timeout=10.0)
+                            try:
+                                cur = conn.cursor()
+                                if ed_status == "Vigente":
+                                    cur.execute(
+                                        """
+                                        UPDATE acervo_documentos
+                                        SET status_vigencia = 'Histórico'
+                                        WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?))
+                                          AND LOWER(TRIM(pasta)) = LOWER(TRIM(?))
+                                          AND LOWER(TRIM(tipo_documento)) = LOWER(TRIM(?))
+                                          AND id != ?
+                                        """,
+                                        (ed_empresa.strip(), ed_pasta.strip(), ed_tipo.strip(), doc_id),
+                                    )
+                                cur.execute(
+                                    """
+                                    UPDATE acervo_documentos
+                                    SET empresa = ?,
+                                        pasta = ?,
+                                        tipo_documento = ?,
+                                        titulo = ?,
+                                        versao = ?,
+                                        status_vigencia = ?,
+                                        data_emissao = ?,
+                                        data_validade = ?,
+                                        observacoes = ?
+                                    WHERE id = ?
+                                    """,
+                                    (
+                                        ed_empresa.strip(),
+                                        ed_pasta.strip(),
+                                        ed_tipo.strip(),
+                                        ed_titulo.strip(),
+                                        ed_versao.strip(),
+                                        ed_status,
+                                        ed_emissao.strip(),
+                                        ed_validade.strip(),
+                                        ed_obs.strip(),
+                                        doc_id,
+                                    ),
+                                )
+                                conn.commit()
+                            finally:
+                                conn.close()
+
+                            if callable(registrar_log_func):
+                                registrar_log_func(
+                                    st.session_state.get("nome_usuario", "Administrador"),
+                                    ed_empresa.strip() or empresa,
+                                    f"Editou documento ID {doc_id}: '{ed_titulo.strip()}' ({ed_versao.strip()})",
+                                )
+                            st.rerun()
+
             with st.expander("⚙️ Gerenciar Vigência ou Excluir (Admin)", expanded=False):
                 ca_a, ca_b = st.columns(2)
                 novo_status_item = ca_a.selectbox(
