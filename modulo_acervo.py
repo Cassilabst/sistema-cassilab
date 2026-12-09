@@ -1,15 +1,14 @@
-import base64
 import os
 import re
-import smtplib
 import sqlite3
+import smtplib
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+import base64
 
 
 PASTAS_ACERVO = {
@@ -119,13 +118,26 @@ def _garantir_tabela_acervo(db_name: str) -> None:
         conn.close()
 
 
-def _resolver_empresa_ativa(is_admin: bool, emp_usuario: str) -> str:
-    emp = str(emp_usuario or "").strip()
-    if not emp:
-        return ""
-    if is_admin and emp.lower() in ("todas", "todas as empresas", "geral", "todos"):
-        return ""
-    return emp
+def _listar_empresas_disponiveis(db_name: str, is_admin: bool, emp_usuario: str) -> list[str]:
+    if not is_admin:
+        emp = str(emp_usuario or "").strip()
+        return [emp] if emp else []
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        cur = conn.cursor()
+        nomes = set()
+        for tabela, coluna in [("empresas", "nome_empresa"), ("base_funcionarios", "empresa")]:
+            try:
+                cur.execute(f"SELECT DISTINCT {coluna} FROM {tabela} WHERE {coluna} IS NOT NULL AND TRIM({coluna}) != ''")
+                for (val,) in cur.fetchall():
+                    if val and str(val).strip().lower() not in ("todas", "todas as empresas", "geral"):
+                        nomes.add(str(val).strip())
+            except Exception:
+                continue
+        return sorted(nomes, key=lambda s: s.lower())
+    finally:
+        conn.close()
 
 
 def _proxima_versao(db_name: str, empresa: str, pasta: str, tipo_doc: str) -> str:
@@ -174,15 +186,12 @@ def _buscar_emails_empresa(db_name: str, empresa: str) -> list[dict]:
         try:
             cur.execute("PRAGMA table_info(usuarios_sistema)")
             cols_info = cur.fetchall()
+            cols_nomes = [c[1] for c in cols_info]
             cols_lower = {c[1].lower(): c[1] for c in cols_info}
 
             if "empresa" in cols_lower:
                 col_emp = cols_lower["empresa"]
-                col_nome = (
-                    cols_lower.get("nome_usuario")
-                    or cols_lower.get("nome")
-                    or cols_lower.get("usuario")
-                )
+                col_nome = cols_lower.get("nome_usuario") or cols_lower.get("nome") or cols_lower.get("usuario")
                 candidatos_email = [
                     cols_lower[k]
                     for k in ("email", "e_mail", "email_usuario", "usuario", "login")
@@ -405,11 +414,7 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
             if os.path.exists(caminho):
                 with open(caminho, "rb") as f:
                     dados_pdf = f.read()
-                nome_download = (
-                    nome_orig
-                    if nome_orig.lower().endswith(".pdf")
-                    else f"{_sanitizar_nome_arquivo(titulo)}_{versao}.pdf"
-                )
+                nome_download = nome_orig if nome_orig.lower().endswith(".pdf") else f"{_sanitizar_nome_arquivo(titulo)}_{versao}.pdf"
                 st.download_button(
                     label="📥 Baixar PDF",
                     data=dados_pdf,
@@ -505,8 +510,6 @@ def renderizar_modulo_acervo(
     _garantir_tabela_acervo(DB_NAME)
     pasta_base = _obter_pasta_base_acervo()
 
-    empresa_ativa = _resolver_empresa_ativa(is_admin, emp_usuario)
-
     st.title("📂 Acervo Técnico SST — Documentos do Cliente")
     st.caption(
         "Repositório oficial de documentos em PDF elaborado pela Cassilab & Ízitus, "
@@ -516,246 +519,263 @@ def renderizar_modulo_acervo(
     if "msg_acervo_sucesso" in st.session_state and st.session_state["msg_acervo_sucesso"]:
         st.success(st.session_state.pop("msg_acervo_sucesso"))
 
-    if not empresa_ativa:
-        st.info("Selecione uma empresa no menu inicial do sistema para visualizar ou enviar documentos do Acervo Técnico.")
-        return
+    empresas_disp = _listar_empresas_disponiveis(DB_NAME, is_admin, emp_usuario)
 
-    st.markdown(f"**Empresa selecionada:** `{empresa_ativa}`")
+    if not is_admin and not empresas_disp:
+        st.error("Seu usuário não está vinculado a nenhuma empresa cadastrada. Procure o administrador.")
+        return
 
     # ==========================================
     # ÁREA DO ADMINISTRADOR: UPLOAD + AVISO
     # ==========================================
     if is_admin:
-        with st.expander(f"📤 Inserir Novo Documento PDF — {empresa_ativa}", expanded=False):
-            col_p1, col_p2 = st.columns(2)
-            pasta_upload = col_p1.selectbox(
-                "Pasta / Área *",
-                options=list(PASTAS_ACERVO.keys()),
-                key="acervo_pasta_up",
-            )
-            subtipos_opcoes = PASTAS_ACERVO.get(pasta_upload, ["Outro"])
-            tipo_sel = col_p2.selectbox("Tipo de Documento *", options=subtipos_opcoes, key="acervo_tipo_up")
+        with st.expander("📤 Inserir Novo Documento PDF no Acervo", expanded=False):
+            if not empresas_disp:
+                st.warning("Nenhuma empresa encontrada na base. Cadastre uma empresa primeiro.")
+            else:
+                emp_upload = st.selectbox("Empresa Cliente *", options=empresas_disp, key="acervo_emp_up")
+                col_p1, col_p2 = st.columns(2)
+                pasta_upload = col_p1.selectbox(
+                    "Pasta / Área *",
+                    options=list(PASTAS_ACERVO.keys()),
+                    key="acervo_pasta_up",
+                )
+                subtipos_opcoes = PASTAS_ACERVO.get(pasta_upload, ["Outro"])
+                tipo_sel = col_p2.selectbox("Tipo de Documento *", options=subtipos_opcoes, key="acervo_tipo_up")
 
-            tipo_documento_final = tipo_sel
-            if tipo_sel == "Outro":
-                tipo_documento_final = st.text_input(
-                    "Especifique o Tipo de Documento *",
-                    placeholder="Ex.: Laudo de Insalubridade / PPR / etc.",
-                    key="acervo_tipo_outro",
-                ).strip()
+                tipo_documento_final = tipo_sel
+                if tipo_sel == "Outro":
+                    tipo_documento_final = st.text_input(
+                        "Especifique o Tipo de Documento *",
+                        placeholder="Ex.: Laudo de Insalubridade / PPR / etc.",
+                        key="acervo_tipo_outro",
+                    ).strip()
 
-            versao_sugerida = _proxima_versao(
-                DB_NAME, empresa_ativa, pasta_upload, tipo_documento_final or tipo_sel
-            )
+                versao_sugerida = _proxima_versao(
+                    DB_NAME, emp_upload, pasta_upload, tipo_documento_final or tipo_sel
+                )
 
-            col_d1, col_d2, col_d3, col_d4 = st.columns([2, 1, 1.2, 1.2])
-            titulo_doc = col_d1.text_input(
-                "Título / Identificação do Documento *",
-                placeholder="Ex.: PGR 2026 - Unidade Matriz",
-                key="acervo_titulo_up",
-            )
-            versao_doc = col_d2.text_input("Versão", value=versao_sugerida, key="acervo_versao_up")
-            status_doc = col_d3.selectbox(
-                "Situação de Vigência",
-                options=["Vigente", "Histórico"],
-                index=0,
-                help="Use 'Vigente' para o documento atual (rebaixará versões anteriores do mesmo tipo para Histórico) ou 'Histórico' para subir arquivos antigos dos 20 anos.",
-                key="acervo_status_up",
-            )
-            data_emissao_dt = col_d4.date_input(
-                "Data de Emissão",
-                value=datetime.now().date(),
-                format="DD/MM/YYYY",
-                key="acervo_dt_emissao_up",
-            )
+                col_d1, col_d2, col_d3, col_d4 = st.columns([2, 1, 1.2, 1.2])
+                titulo_doc = col_d1.text_input(
+                    "Título / Identificação do Documento *",
+                    placeholder="Ex.: PGR 2026 - Unidade Matriz",
+                    key="acervo_titulo_up",
+                )
+                versao_doc = col_d2.text_input("Versão", value=versao_sugerida, key="acervo_versao_up")
+                status_doc = col_d3.selectbox(
+                    "Situação de Vigência",
+                    options=["Vigente", "Histórico"],
+                    index=0,
+                    help="Use 'Vigente' para o documento atual (rebaixará versões anteriores do mesmo tipo para Histórico) ou 'Histórico' para subir arquivos antigos dos 20 anos.",
+                    key="acervo_status_up",
+                )
+                data_emissao_dt = col_d4.date_input(
+                    "Data de Emissão",
+                    value=datetime.now().date(),
+                    format="DD/MM/YYYY",
+                    key="acervo_dt_emissao_up",
+                )
 
-            col_v1, col_v2 = st.columns([1.2, 2.8])
-            tem_validade = col_v1.checkbox("Informar data de validade", value=False, key="acervo_tem_val")
-            data_validade_str = ""
-            if tem_validade:
-                dt_val = col_v2.date_input("Data de Validade", format="DD/MM/YYYY", key="acervo_dt_val_up")
-                data_validade_str = dt_val.strftime("%d/%m/%Y")
+                col_v1, col_v2 = st.columns([1.2, 2.8])
+                tem_validade = col_v1.checkbox("Informar data de validade", value=False, key="acervo_tem_val")
+                data_validade_str = ""
+                if tem_validade:
+                    dt_val = col_v2.date_input("Data de Validade", format="DD/MM/YYYY", key="acervo_dt_val_up")
+                    data_validade_str = dt_val.strftime("%d/%m/%Y")
 
-            observacoes_doc = st.text_area(
-                "Observações (opcional)",
-                placeholder="Ex.: Revisão após alteração de layout / entrega técnica.",
-                height=70,
-                key="acervo_obs_up",
-            )
+                observacoes_doc = st.text_area(
+                    "Observações (opcional)",
+                    placeholder="Ex.: Revisão após alteração de layout / entrega técnica.",
+                    height=70,
+                    key="acervo_obs_up",
+                )
 
-            arquivo_pdf = st.file_uploader(
-                "Arquivo PDF *",
-                type=["pdf"],
-                accept_multiple_files=False,
-                key="acervo_file_pdf",
-            )
+                arquivo_pdf = st.file_uploader(
+                    "Arquivo PDF *",
+                    type=["pdf"],
+                    accept_multiple_files=False,
+                    key="acervo_file_pdf",
+                )
 
-            enviar_aviso_opt = st.radio(
-                "Deseja enviar o aviso ao cliente desse novo documento?",
-                options=["Não", "Sim"],
-                index=0,
-                horizontal=True,
-                key="acervo_enviar_aviso",
-            )
+                enviar_aviso_opt = st.radio(
+                    "Deseja enviar o aviso ao cliente desse novo documento?",
+                    options=["Não", "Sim"],
+                    index=0,
+                    horizontal=True,
+                    key="acervo_enviar_aviso",
+                )
 
-            destinatarios_selecionados = []
-            if enviar_aviso_opt == "Sim":
-                contatos_emp = _buscar_emails_empresa(DB_NAME, empresa_ativa)
-                if contatos_emp:
-                    opcoes_labels = [f"{c['nome']} <{c['email']}> ({c['origem']})" for c in contatos_emp]
-                    escolhidos = st.multiselect(
-                        "Usuários / E-mails cadastrados que receberão o aviso:",
-                        options=opcoes_labels,
-                        default=opcoes_labels,
-                        key="acervo_dest_mult",
-                    )
-                    for lbl in escolhidos:
-                        idx = opcoes_labels.index(lbl)
-                        destinatarios_selecionados.append(contatos_emp[idx])
-                else:
-                    st.warning(
-                        "Nenhum e-mail encontrado para esta empresa em `usuarios_sistema` ou `empresas`. "
-                        "O documento será salvo normalmente, sem envio de e-mail."
-                    )
-
-            if st.button("💾 Salvar Documento no Acervo", type="primary", key="btn_salvar_acervo"):
-                valido_pdf, bytes_pdf, msg_erro_pdf = _validar_pdf(arquivo_pdf)
-                if not titulo_doc.strip():
-                    st.error("Informe o título do documento.")
-                elif not (tipo_documento_final or "").strip():
-                    st.error("Informe o tipo de documento.")
-                elif not valido_pdf:
-                    st.error(msg_erro_pdf)
-                else:
-                    tipo_limpo = tipo_documento_final.strip()
-                    titulo_limpo = titulo_doc.strip()
-                    versao_limpa = (versao_doc or "v1").strip()
-                    dt_emissao_str = data_emissao_dt.strftime("%d/%m/%Y")
-                    agora_str = datetime.now().strftime("%d/%m/%Y %H:%M")
-                    usuario_logado = str(st.session_state.get("nome_usuario", "Administrador"))
-
-                    subpasta_fisica = os.path.join(
-                        pasta_base,
-                        _sanitizar_nome_arquivo(empresa_ativa),
-                        _sanitizar_nome_arquivo(pasta_upload),
-                    )
-                    os.makedirs(subpasta_fisica, exist_ok=True)
-
-                    nome_disco = (
-                        f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_"
-                        f"{_sanitizar_nome_arquivo(tipo_limpo)}_"
-                        f"{_sanitizar_nome_arquivo(versao_limpa)}_"
-                        f"{_sanitizar_nome_arquivo(titulo_limpo)}.pdf"
-                    )
-                    caminho_completo = os.path.join(subpasta_fisica, nome_disco)
-
-                    with open(caminho_completo, "wb") as f_out:
-                        f_out.write(bytes_pdf)
-
-                    conn = sqlite3.connect(DB_NAME, timeout=10.0)
-                    try:
-                        cur = conn.cursor()
-                        if status_doc == "Vigente":
-                            cur.execute(
-                                """
-                                UPDATE acervo_documentos
-                                SET status_vigencia = 'Histórico'
-                                WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?))
-                                  AND LOWER(TRIM(pasta)) = LOWER(TRIM(?))
-                                  AND LOWER(TRIM(tipo_documento)) = LOWER(TRIM(?))
-                                  AND status_vigencia = 'Vigente'
-                                """,
-                                (empresa_ativa, pasta_upload, tipo_limpo),
-                            )
-
-                        cur.execute(
-                            """
-                            INSERT INTO acervo_documentos (
-                                empresa, pasta, tipo_documento, titulo, versao, status_vigencia,
-                                data_emissao, data_validade, observacoes, nome_original,
-                                caminho_arquivo, tamanho_bytes, aviso_enviado, destinatarios_aviso,
-                                data_aviso, enviado_por, data_upload
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                empresa_ativa,
-                                pasta_upload,
-                                tipo_limpo,
-                                titulo_limpo,
-                                versao_limpa,
-                                status_doc,
-                                dt_emissao_str,
-                                data_validade_str,
-                                (observacoes_doc or "").strip(),
-                                arquivo_pdf.name,
-                                caminho_completo,
-                                len(bytes_pdf),
-                                "Não",
-                                "",
-                                "",
-                                usuario_logado,
-                                agora_str,
-                            ),
+                destinatarios_selecionados = []
+                if enviar_aviso_opt == "Sim":
+                    contatos_emp = _buscar_emails_empresa(DB_NAME, emp_upload)
+                    if contatos_emp:
+                        opcoes_labels = [f"{c['nome']} <{c['email']}> ({c['origem']})" for c in contatos_emp]
+                        escolhidos = st.multiselect(
+                            "Usuários / E-mails cadastrados que receberão o aviso:",
+                            options=opcoes_labels,
+                            default=opcoes_labels,
+                            key="acervo_dest_mult",
                         )
-                        novo_id = cur.lastrowid
-                        conn.commit()
+                        for lbl in escolhidos:
+                            idx = opcoes_labels.index(lbl)
+                            destinatarios_selecionados.append(contatos_emp[idx])
+                    else:
+                        st.warning(
+                            "Nenhum e-mail encontrado para esta empresa em `usuarios_sistema` ou `empresas`. "
+                            "O documento será salvo normalmente, sem envio de e-mail."
+                        )
 
-                        resumo_aviso = ""
-                        if enviar_aviso_opt == "Sim" and destinatarios_selecionados:
-                            enviados_ok = []
-                            falhas_envio = []
-                            for dest in destinatarios_selecionados:
-                                ok_mail, info_mail = _enviar_aviso_email(
-                                    destinatario_nome=dest["nome"],
-                                    destinatario_email=dest["email"],
-                                    empresa=empresa_ativa,
-                                    pasta=pasta_upload,
-                                    tipo_doc=tipo_limpo,
-                                    titulo=titulo_limpo,
-                                    versao=versao_limpa,
-                                    status_vigencia=status_doc,
-                                    data_emissao=dt_emissao_str,
-                                )
-                                if ok_mail:
-                                    enviados_ok.append(dest["email"])
-                                else:
-                                    falhas_envio.append(f"{dest['email']} ({info_mail})")
+                if st.button("💾 Salvar Documento no Acervo", type="primary", key="btn_salvar_acervo"):
+                    valido_pdf, bytes_pdf, msg_erro_pdf = _validar_pdf(arquivo_pdf)
+                    if not titulo_doc.strip():
+                        st.error("Informe o título do documento.")
+                    elif not (tipo_documento_final or "").strip():
+                        st.error("Informe o tipo de documento.")
+                    elif not valido_pdf:
+                        st.error(msg_erro_pdf)
+                    else:
+                        tipo_limpo = tipo_documento_final.strip()
+                        titulo_limpo = titulo_doc.strip()
+                        versao_limpa = (versao_doc or "v1").strip()
+                        dt_emissao_str = data_emissao_dt.strftime("%d/%m/%Y")
+                        agora_str = datetime.now().strftime("%d/%m/%Y %H:%M")
+                        usuario_logado = str(st.session_state.get("nome_usuario", "Administrador"))
 
-                            if enviados_ok:
+                        subpasta_fisica = os.path.join(
+                            pasta_base,
+                            _sanitizar_nome_arquivo(emp_upload),
+                            _sanitizar_nome_arquivo(pasta_upload),
+                        )
+                        os.makedirs(subpasta_fisica, exist_ok=True)
+
+                        nome_disco = (
+                            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_"
+                            f"{_sanitizar_nome_arquivo(tipo_limpo)}_"
+                            f"{_sanitizar_nome_arquivo(versao_limpa)}_"
+                            f"{_sanitizar_nome_arquivo(titulo_limpo)}.pdf"
+                        )
+                        caminho_completo = os.path.join(subpasta_fisica, nome_disco)
+
+                        with open(caminho_completo, "wb") as f_out:
+                            f_out.write(bytes_pdf)
+
+                        conn = sqlite3.connect(DB_NAME, timeout=10.0)
+                        try:
+                            cur = conn.cursor()
+                            if status_doc == "Vigente":
                                 cur.execute(
                                     """
                                     UPDATE acervo_documentos
-                                    SET aviso_enviado = 'Sim', destinatarios_aviso = ?, data_aviso = ?
-                                    WHERE id = ?
+                                    SET status_vigencia = 'Histórico'
+                                    WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?))
+                                      AND LOWER(TRIM(pasta)) = LOWER(TRIM(?))
+                                      AND LOWER(TRIM(tipo_documento)) = LOWER(TRIM(?))
+                                      AND status_vigencia = 'Vigente'
                                     """,
-                                    (", ".join(enviados_ok), agora_str, novo_id),
+                                    (emp_upload, pasta_upload, tipo_limpo),
                                 )
-                                conn.commit()
-                                resumo_aviso = f" | Aviso enviado para: {', '.join(enviados_ok)}"
 
-                            if falhas_envio:
-                                st.warning("Falha no envio de e-mail para: " + "; ".join(falhas_envio))
-                    finally:
-                        conn.close()
+                            cur.execute(
+                                """
+                                INSERT INTO acervo_documentos (
+                                    empresa, pasta, tipo_documento, titulo, versao, status_vigencia,
+                                    data_emissao, data_validade, observacoes, nome_original,
+                                    caminho_arquivo, tamanho_bytes, aviso_enviado, destinatarios_aviso,
+                                    data_aviso, enviado_por, data_upload
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    emp_upload,
+                                    pasta_upload,
+                                    tipo_limpo,
+                                    titulo_limpo,
+                                    versao_limpa,
+                                    status_doc,
+                                    dt_emissao_str,
+                                    data_validade_str,
+                                    (observacoes_doc or "").strip(),
+                                    arquivo_pdf.name,
+                                    caminho_completo,
+                                    len(bytes_pdf),
+                                    "Não",
+                                    "",
+                                    "",
+                                    usuario_logado,
+                                    agora_str,
+                                ),
+                            )
+                            novo_id = cur.lastrowid
+                            conn.commit()
 
-                    if callable(registrar_log_func):
-                        registrar_log_func(
-                            usuario_logado,
-                            empresa_ativa,
-                            f"Inseriu PDF '{titulo_limpo}' ({pasta_upload} / {tipo_limpo} / {versao_limpa} / {status_doc})",
+                            resumo_aviso = ""
+                            if enviar_aviso_opt == "Sim" and destinatarios_selecionados:
+                                enviados_ok = []
+                                falhas_envio = []
+                                for dest in destinatarios_selecionados:
+                                    ok_mail, info_mail = _enviar_aviso_email(
+                                        destinatario_nome=dest["nome"],
+                                        destinatario_email=dest["email"],
+                                        empresa=emp_upload,
+                                        pasta=pasta_upload,
+                                        tipo_doc=tipo_limpo,
+                                        titulo=titulo_limpo,
+                                        versao=versao_limpa,
+                                        status_vigencia=status_doc,
+                                        data_emissao=dt_emissao_str,
+                                    )
+                                    if ok_mail:
+                                        enviados_ok.append(dest["email"])
+                                    else:
+                                        falhas_envio.append(f"{dest['email']} ({info_mail})")
+
+                                if enviados_ok:
+                                    cur.execute(
+                                        """
+                                        UPDATE acervo_documentos
+                                        SET aviso_enviado = 'Sim', destinatarios_aviso = ?, data_aviso = ?
+                                        WHERE id = ?
+                                        """,
+                                        (", ".join(enviados_ok), agora_str, novo_id),
+                                    )
+                                    conn.commit()
+                                    resumo_aviso = f" | Aviso enviado para: {', '.join(enviados_ok)}"
+
+                                if falhas_envio:
+                                    st.warning("Falha no envio de e-mail para: " + "; ".join(falhas_envio))
+                        finally:
+                            conn.close()
+
+                        if callable(registrar_log_func):
+                            registrar_log_func(
+                                usuario_logado,
+                                emp_upload,
+                                f"Inseriu PDF '{titulo_limpo}' ({pasta_upload} / {tipo_limpo} / {versao_limpa} / {status_doc})",
+                            )
+
+                        st.session_state["msg_acervo_sucesso"] = (
+                            f"✅ Documento '{titulo_limpo}' ({versao_limpa}) salvo em {pasta_upload}!{resumo_aviso}"
                         )
-
-                    st.session_state["msg_acervo_sucesso"] = (
-                        f"✅ Documento '{titulo_limpo}' ({versao_limpa}) salvo em {pasta_upload} para {empresa_ativa}!{resumo_aviso}"
-                    )
-                    st.rerun()
+                        st.rerun()
 
     st.markdown("---")
 
     # ==========================================
-    # BUSCA E NAVEGAÇÃO POR PASTAS
+    # FILTROS E NAVEGAÇÃO POR PASTAS
     # ==========================================
-    busca_texto = st.text_input(
+    col_f1, col_f2 = st.columns([1.4, 2.0])
+
+    if is_admin:
+        opcoes_filtro_emp = ["Todas as Empresas"] + empresas_disp
+        emp_selecionada = col_f1.selectbox(
+            "Empresa",
+            options=opcoes_filtro_emp,
+            key="acervo_filtro_emp",
+        )
+    else:
+        emp_selecionada = empresas_disp[0]
+        col_f1.text_input("Empresa", value=emp_selecionada, disabled=True, key="acervo_emp_cliente_fixa")
+
+    busca_texto = col_f2.text_input(
         "Buscar documento (título, tipo, versão ou data)",
         placeholder="Ex.: PGR, LTCAT, AET, 2026...",
         key="acervo_busca_txt",
@@ -763,11 +783,17 @@ def renderizar_modulo_acervo(
 
     conn = sqlite3.connect(DB_NAME, timeout=10.0)
     try:
-        df_docs = pd.read_sql(
-            "SELECT * FROM acervo_documentos WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?)) ORDER BY id DESC",
-            conn,
-            params=(empresa_ativa,),
-        )
+        if is_admin and emp_selecionada == "Todas as Empresas":
+            df_docs = pd.read_sql(
+                "SELECT * FROM acervo_documentos ORDER BY id DESC",
+                conn,
+            )
+        else:
+            df_docs = pd.read_sql(
+                "SELECT * FROM acervo_documentos WHERE LOWER(TRIM(empresa)) = LOWER(TRIM(?)) ORDER BY id DESC",
+                conn,
+                params=(emp_selecionada,),
+            )
     finally:
         conn.close()
 
@@ -777,9 +803,11 @@ def renderizar_modulo_acervo(
             | df_docs["tipo_documento"].astype(str).str.lower().str.contains(busca_texto, na=False)
             | df_docs["versao"].astype(str).str.lower().str.contains(busca_texto, na=False)
             | df_docs["data_emissao"].astype(str).str.lower().str.contains(busca_texto, na=False)
+            | df_docs["empresa"].astype(str).str.lower().str.contains(busca_texto, na=False)
         )
         df_docs = df_docs[mascara]
 
+    # Visualizador rápido de PDF selecionado
     preview_id = st.session_state.get("acervo_preview_id")
     if preview_id is not None and not df_docs.empty:
         match_prev = df_docs[df_docs["id"] == preview_id]
@@ -793,6 +821,7 @@ def renderizar_modulo_acervo(
                     st.rerun()
                 _exibir_preview_pdf(str(r_prev["caminho_arquivo"]), str(r_prev["titulo"]))
 
+    # Pastas organizadas por área
     abas_pastas = st.tabs(list(PASTAS_ACERVO.keys()))
 
     for aba_ui, nome_pasta in zip(abas_pastas, PASTAS_ACERVO.keys()):
@@ -804,7 +833,7 @@ def renderizar_modulo_acervo(
             )
 
             if df_pasta.empty:
-                st.info(f"Nenhum documento cadastrado na pasta **{nome_pasta}** para **{empresa_ativa}**.")
+                st.info(f"Nenhum documento cadastrado na pasta **{nome_pasta}** para o filtro atual.")
                 continue
 
             df_vigentes = df_pasta[df_pasta["status_vigencia"].astype(str).str.lower() == "vigente"]
