@@ -391,18 +391,10 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str, chave_sufixo: str = "
         st.error(f"Não foi possível ler o PDF: {e}")
         return
 
-    st.caption(f"Documento selecionado: **{titulo}**")
-
-    exibiu_embutido = False
-    if hasattr(st, "pdf"):
-        try:
-            st.pdf(pdf_bytes, height=560)
-            exibiu_embutido = True
-        except Exception:
-            exibiu_embutido = False
-
-    if not exibiu_embutido:
-        st.info("A prévia na tela não está disponível neste navegador. Use o botão abaixo para baixar e abrir o PDF.")
+    st.info(
+        f"**{titulo}** — A prévia na tela não está disponível neste navegador. "
+        "Use o botão abaixo para baixar e abrir o PDF."
+    )
 
     nome_arq = _sanitizar_nome_arquivo(os.path.basename(caminho_arquivo) or titulo or "documento.pdf")
     if not nome_arq.lower().endswith(".pdf"):
@@ -411,7 +403,7 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str, chave_sufixo: str = "
     sufixo = _sanitizar_nome_arquivo(chave_sufixo) if chave_sufixo else _sanitizar_nome_arquivo(caminho_arquivo)
 
     st.download_button(
-        label="⬇️ Baixar PDF",
+        label="⬇️ Baixar e Abrir PDF",
         data=pdf_bytes,
         file_name=nome_arq,
         mime="application/pdf",
