@@ -765,7 +765,7 @@ def _atualizar_documento_acervo(
     finally:
         conn.close()
 
-        def _renderizar_editor_documento(
+def _renderizar_editor_documento(
     row: pd.Series,
     db_name: str,
     registrar_log_func=None,
@@ -809,8 +809,9 @@ def _atualizar_documento_acervo(
                     )
                     if callable(registrar_log_func):
                         registrar_log_func(
-                            "EDITAR_DOCUMENTO_ACERVO",
-                            f"ID {doc_id}: {novo_titulo.strip()} ({nova_versao.strip()})",
+                            st.session_state.get("nome_usuario", "Administrador"),
+                            nova_empresa.strip() or str(row.get("empresa") or ""),
+                            f"Editou documento ID {doc_id}: {novo_titulo.strip()} ({nova_versao.strip()})",
                         )
                     st.success("Dados atualizados.")
                     st.rerun()
