@@ -561,9 +561,6 @@ def renderizar_modulo_acervo(
         or str(st.session_state.get("empresa_ativa") or "").strip()
     )
 
-    # ==========================================
-    # ÁREA DO ADMINISTRADOR: UPLOAD + AVISO
-    # ==========================================
     if is_admin:
         with st.expander("📤 Inserir Novo Documento PDF no Acervo", expanded=False):
             if not emp_ativa or emp_ativa.lower() in ("todas", "todas as empresas", "geral", "todos"):
@@ -578,6 +575,26 @@ def renderizar_modulo_acervo(
                 )
                 subtipos_opcoes = PASTAS_ACERVO.get(pasta_upload, ["Outro"])
                 tipo_sel = col_p2.selectbox("Tipo de Documento *", options=subtipos_opcoes, key="acervo_tipo_up")
+
+                subpasta_cipa = ""
+                if pasta_upload == "CIPA":
+                    subpasta_cipa = st.selectbox(
+                        "Pasta dentro da CIPA",
+                        options=[
+                            "Gestão 2025/2026",
+                            "Gestão 2026/2027",
+                            "Eleições e Atas",
+                            "SIPAT e Ações",
+                            "Outra pasta...",
+                        ],
+                        key="acervo_cipa_subpasta",
+                    )
+                    if subpasta_cipa == "Outra pasta...":
+                        subpasta_cipa = st.text_input(
+                            "Nome da pasta dentro da CIPA *",
+                            placeholder="Ex.: Gestão 2024/2025",
+                            key="acervo_cipa_subpasta_custom",
+                        ).strip()
 
                 tipo_documento_final = tipo_sel
                 if tipo_sel == "Outro":
