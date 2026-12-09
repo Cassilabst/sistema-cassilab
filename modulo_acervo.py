@@ -928,7 +928,8 @@ def renderizar_modulo_acervo(
             if df_vigentes.empty:
                 st.caption("Nenhum documento marcado como vigente nesta pasta.")
             else:
-                for _, r_vig in df_vigentes.iterrows():
+                df_vigentes_ord = _ordenar_por_versao_desc(df_vigentes)
+                for _, r_vig in df_vigentes_ord.iterrows():
                     _renderizar_card_documento(r_vig, is_admin, DB_NAME, registrar_log_func)
 
             st.markdown("")
@@ -939,5 +940,6 @@ def renderizar_modulo_acervo(
                 if df_historico.empty:
                     st.caption("Nenhuma versão anterior ou arquivada nesta pasta.")
                 else:
-                    for _, r_hist in df_historico.iterrows():
+                    df_historico_ord = _ordenar_por_versao_desc(df_historico)
+                    for _, r_hist in df_historico_ord.iterrows():
                         _renderizar_card_documento(r_hist, is_admin, DB_NAME, registrar_log_func)
