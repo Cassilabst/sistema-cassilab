@@ -385,7 +385,6 @@ def _enviar_aviso_email(
         return False, str(e)
 
 def _gerar_zip_documentos(df_docs_in: pd.DataFrame, nome_base: str = "acervo") -> tuple[bytes, int]:
-    """Gera um arquivo ZIP em memória com os PDFs existentes no DataFrame."""
     buffer_zip = io.BytesIO()
     nomes_usados: set[str] = set()
     arquivos_incluidos = 0
@@ -947,6 +946,25 @@ def renderizar_modulo_acervo(
                     st.session_state["acervo_preview_id"] = None
                     st.rerun()
                 _exibir_preview_pdf(str(r_prev["caminho_arquivo"]), str(r_prev["titulo"]))
+
+    if df_docs is None or df_docs.empty:
+        st.caption("Nenhum documento disponível para gerar arquivo ZIP.")
+    else:
+        chave_emp = _sanitizar_nome_arquivo(str(emp_ativa or "empresa"))
+        zip_bytes, qtd_zip = _gerar_zip_documentos(df_docs, chave_emp)
+
+        if qtd_zip > 0:
+            st.download_button(
+                label=f"📦 Baixar Todos os Documentos (.ZIP) — {qtd_zip} arquivo(s)",
+                data=zip_bytes,
+                file_name=f"acervo_{chave_emp}.zip",
+                mime="application/zip",
+                key=f"dl_zip_acervo_{chave_emp}_{len(df_docs)}",
+            )
+        else:
+            st.warning(
+                f"Foram encontrados {len(df_docs)} registro(s) no banco, mas nenhum arquivo PDF foi localizado no disco do servidor para montar o ZIP."
+            )
 
     # Pastas organizadas por área
     abas_pastas = st.tabs(list(PASTAS_ACERVO.keys()))
