@@ -463,7 +463,7 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
 
         if st.session_state.get("acervo_preview_id") == doc_id:
             st.divider()
-            _exibir_preview_pdf(caminho, f"{titulo} ({versao})")
+            _exibir_preview_pdf(caminho, f"{titulo} ({versao})", str(doc_id))
 
         if is_admin:
             with st.expander("⚙️ Gerenciar Vigência ou Excluir (Admin)", expanded=False):
