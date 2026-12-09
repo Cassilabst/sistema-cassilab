@@ -391,19 +391,15 @@ def _exibir_preview_pdf(caminho_arquivo: str, titulo: str) -> None:
         st.error(f"Não foi possível ler o PDF: {e}")
         return
 
-    st.caption(f"Documento selecionado: **{titulo}**")
-
-    exibiu_embutido = False
     if hasattr(st, "pdf"):
         try:
+            st.caption(f"Documento selecionado: **{titulo}**")
             st.pdf(pdf_bytes, height=560)
-            exibiu_embutido = True
+            return
         except Exception:
-            exibiu_embutido = False
+            pass
 
-    if not exibiu_embutido:
-        st.info("A prévia na tela não está disponível neste navegador. Use o botão abaixo para baixar e abrir o PDF.")
-
+    st.caption(f"Documento selecionado: **{titulo}**")
     nome_arq = _sanitizar_nome_arquivo(os.path.basename(caminho_arquivo) or titulo or "documento.pdf")
     if not nome_arq.lower().endswith(".pdf"):
         nome_arq += ".pdf"
