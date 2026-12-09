@@ -458,9 +458,15 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
             else:
                 st.error("Arquivo ausente no disco")
 
-            if st.button("👁️ Visualizar", key=f"prev_acervo_{doc_id}", use_container_width=True):
-                st.session_state["acervo_preview_id"] = doc_id
+            aberto_neste = st.session_state.get("acervo_preview_id") == doc_id
+            rotulo_btn = "🔼 Fechar Visualização" if aberto_neste else "👁️ Visualizar"
+            if st.button(rotulo_btn, key=f"prev_acervo_{doc_id}", use_container_width=True):
+                st.session_state["acervo_preview_id"] = None if aberto_neste else doc_id
                 st.rerun()
+
+        if st.session_state.get("acervo_preview_id") == doc_id:
+            st.divider()
+            _exibir_preview_pdf(caminho, f"{titulo} ({versao})")
 
         if is_admin:
             with st.expander("⚙️ Gerenciar Vigência ou Excluir (Admin)", expanded=False):
