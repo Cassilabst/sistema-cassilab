@@ -11,6 +11,7 @@ from email.mime.text import MIMEText
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+import gc
 
 
 PASTAS_ACERVO = {
@@ -403,45 +404,53 @@ def _enviar_aviso_email(
     except Exception as e:
         return False, str(e)
 
+import gc
+
+
 def _gerar_zip_documentos(df_docs_in: pd.DataFrame, nome_base: str = "acervo") -> tuple[bytes, int]:
-    buffer_zip = io.BytesIO()
     nomes_usados: set[str] = set()
     arquivos_incluidos = 0
 
     if df_docs_in is None or df_docs_in.empty:
         return b"", 0
 
-    with zipfile.ZipFile(buffer_zip, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for _, row in df_docs_in.iterrows():
-            caminho = str(row.get("caminho_arquivo") or "").strip()
-            if not caminho or not os.path.exists(caminho):
-                continue
+    buffer_zip = io.BytesIO()
+    try:
+        with zipfile.ZipFile(buffer_zip, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for row in df_docs_in.itertuples(index=False):
+                caminho = str(getattr(row, "caminho_arquivo", "") or "").strip()
+                if not caminho or not os.path.exists(caminho):
+                    continue
 
-            pasta = _sanitizar_nome_arquivo(str(row.get("pasta") or "Geral"))
-            titulo = _sanitizar_nome_arquivo(str(row.get("titulo") or "documento"))
-            versao = _sanitizar_nome_arquivo(str(row.get("versao") or "v1"))
-            nome_orig = str(row.get("nome_original") or "").strip()
+                pasta = _sanitizar_nome_arquivo(str(getattr(row, "pasta", "") or "Geral"))
+                titulo = _sanitizar_nome_arquivo(str(getattr(row, "titulo", "") or "documento"))
+                versao = _sanitizar_nome_arquivo(str(getattr(row, "versao", "") or "v1"))
+                nome_orig = str(getattr(row, "nome_original", "") or "").strip()
 
-            if nome_orig:
-                nome_limpo = _sanitizar_nome_arquivo(os.path.splitext(nome_orig)[0])
-                ext = os.path.splitext(nome_orig)[1].lower() or ".pdf"
-                if ext != ".pdf":
-                    ext = ".pdf"
-                nome_arq = f"{titulo}_{versao}_{nome_limpo}{ext}"
-            else:
-                nome_arq = f"{titulo}_{versao}.pdf"
+                if nome_orig:
+                    nome_limpo = _sanitizar_nome_arquivo(os.path.splitext(nome_orig)[0])
+                    ext = os.path.splitext(nome_orig)[1].lower() or ".pdf"
+                    if ext != ".pdf":
+                        ext = ".pdf"
+                    nome_arq = f"{titulo}_{versao}_{nome_limpo}{ext}"
+                else:
+                    nome_arq = f"{titulo}_{versao}.pdf"
 
-            caminho_zip = f"{pasta}/{nome_arq}"
-            while caminho_zip in nomes_usados:
-                base_sem_ext, ext_arq = os.path.splitext(caminho_zip)
-                caminho_zip = f"{base_sem_ext}_dup{ext_arq}"
+                caminho_zip = f"{pasta}/{nome_arq}"
+                while caminho_zip in nomes_usados:
+                    base_sem_ext, ext_arq = os.path.splitext(caminho_zip)
+                    caminho_zip = f"{base_sem_ext}_dup{ext_arq}"
 
-            nomes_usados.add(caminho_zip)
-            zf.write(caminho, arcname=caminho_zip)
-            arquivos_incluidos += 1
+                nomes_usados.add(caminho_zip)
+                zf.write(caminho, arcname=caminho_zip)
+                arquivos_incluidos += 1
 
-    buffer_zip.seek(0)
-    return buffer_zip.getvalue(), arquivos_incluidos
+        dados_zip = buffer_zip.getvalue()
+    finally:
+        buffer_zip.close()
+        gc.collect()
+
+    return dados_zip, arquivos_incluidos
 
 def _exibir_preview_pdf(caminho_arquivo: str, titulo: str, chave_sufixo: str = "") -> None:
     if not caminho_arquivo or not os.path.exists(caminho_arquivo):
