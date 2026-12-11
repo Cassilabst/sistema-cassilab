@@ -582,7 +582,9 @@ def _renderizar_card_documento(row: pd.Series, is_admin: bool, db_name: str, reg
             _exibir_preview_pdf(caminho, f"{titulo} ({versao})", str(doc_id))
 
         if is_admin:
-            with st.expander("✏️ Editar Campos do Documento (Admin)", expanded=False):
+            if "acervo_form_aberto" not in st.session_state:
+                st.session_state["acervo_form_aberto"] = False
+            with st.expander("✏️ Editar Campos do Documento (Admin)", expanded=st.session_state["acervo_form_aberto"]):
                 with st.form(key=f"form_edit_doc_{doc_id}"):
                     fe1, fe2 = st.columns(2)
                     ed_titulo = fe1.text_input("Título", value=titulo)
@@ -1050,44 +1052,12 @@ def renderizar_modulo_acervo(
                             )
                             novo_id = cur.lastrowid
                             conn.commit()
-
-                            resumo_aviso = ""
-                            if enviar_aviso_opt == "Sim" and destinatarios_selecionados:
-                                enviados_ok = []
-                                falhas_envio = []
-                                for dest in destinatarios_selecionados:
-                                    ok_mail, info_mail = _enviar_aviso_email(
-                                        destinatario_nome=dest["nome"],
-                                        destinatario_email=dest["email"],
-                                        empresa=emp_ativa,
-                                        pasta=pasta_upload,
-                                        tipo_doc=tipo_limpo,
-                                        titulo=titulo_limpo,
-                                        versao=versao_limpa,
-                                        status_vigencia=status_doc,
-                                        data_emissao=dt_emissao_str,
-                                    )
-                                    if ok_mail:
-                                        enviados_ok.append(dest["email"])
-                                    else:
-                                        falhas_envio.append(f"{dest['email']} ({info_mail})")
-
-                                if enviados_ok:
-                                    cur.execute(
-                                        """
-                                        UPDATE acervo_documentos
-                                        SET aviso_enviado = 'Sim', destinatarios_aviso = ?, data_aviso = ?
-                                        WHERE id = ?
-                                        """,
-                                        (", ".join(enviados_ok), agora_str, novo_id),
-                                    )
-                                    conn.commit()
-                                    resumo_aviso = f" | Aviso enviado para: {', '.join(enviados_ok)}"
-
-                                if falhas_envio:
-                                    st.warning("Falha no envio de e-mail para: " + "; ".join(falhas_envio))
                         finally:
                             conn.close()
+
+                        st.session_state["acervo_form_aberto"] = False
+                        st.success("Documento salvo no acervo!")
+                        st.rerun()
 
                         if callable(registrar_log_func):
                             registrar_log_func(
