@@ -680,4 +680,8 @@ def renderizar_aba_admin(
             st.download_button(
                 label="📥 Baixar Banco de Dados Completo (.db)",
                 data=bytes_db,
-                file_name=f"backup_cassilab_{datetime.now().strftime('%Y-%m-%d_%H-%
+                file_name=f"backup_cassilab_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.db",
+                mime="application/octet-stream",
+                key="btn_baixar_backup_db_admin",
+                use_container_width=True
+            )
