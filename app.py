@@ -2551,6 +2551,8 @@ def _exibir_faixa_empresa_ativa(db_name, nome_empresa):
 query_params = st.query_params
 menu_url = query_params.get("menu", None)
 
+from seu_arquivo_admin import obter_abas_permitidas_empresa
+
 if st.session_state.get("is_admin", False):
     opcoes_menu = [
         "Dashboard / Visão Geral",
@@ -2575,23 +2577,10 @@ if st.session_state.get("is_admin", False):
         "Checklists",
     ]
 else:
-    opcoes_menu = [
-        "Dashboard / Visão Geral",
-        "Gestão de Funcionários",
-        "Treinamentos",
-        "Exames Ocupacionais",
-        "Controle de Absenteísmo",
-        "Controle de EPIs",
-        "Controle de Extintores",
-        "Controle de Documentos",
-        "Acervo Técnico",
-        "Alterar Senha",
-        "Relatórios Consolidados",
-        "Emissor de Ordem de Serviço",
-        "Consulta de CAs",
-        "Normas Regulamentadoras",
-        "Checklists",
-    ]
+    _emp_atual = st.session_state.get("empresa_usuario") or emp_nome
+    opcoes_menu = obter_abas_permitidas_empresa(DB_NAME, _emp_atual)
+    if not opcoes_menu:
+        opcoes_menu = ["Alterar Senha"]
 
 idx_menu_inicial = opcoes_menu.index(menu_url) if menu_url in opcoes_menu else 0
 
