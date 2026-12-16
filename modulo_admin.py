@@ -23,6 +23,8 @@ ABAS_SISTEMA_EMPRESA = [
     "Checklists",
 ]
 
+PADRAO_EMPRESA_LABEL = "Padrão da Empresa (sem regra individual)"
+
 
 def _garantir_tabela_permissoes_empresa(db_name):
     conn = sqlite3.connect(db_name, timeout=10.0)
@@ -33,6 +35,17 @@ def _garantir_tabela_permissoes_empresa(db_name):
                 empresa_nome TEXT PRIMARY KEY,
                 tudo_liberado INTEGER NOT NULL DEFAULT 1,
                 abas_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS permissoes_abas_usuario (
+                empresa_nome TEXT NOT NULL,
+                usuario_nome TEXT NOT NULL,
+                tudo_liberado INTEGER NOT NULL DEFAULT 1,
+                abas_json TEXT NOT NULL,
+                PRIMARY KEY (empresa_nome, usuario_nome)
             )
             """
         )
@@ -100,10 +113,102 @@ def _salvar_perm_empresa(db_name, empresa_nome, tudo_liberado, abas_selecionadas
         conn.close()
 
 
-def obter_abas_permitidas_empresa(db_name, empresa_nome):
-    """Retorna a lista exata dos nomes das abas liberadas para a empresa."""
-    _, abas = _carregar_perm_empresa(db_name, empresa_nome)
-    return abas
+def _carregar_perm_usuario(db_name, empresa_nome, usuario_nome):
+    """Retorna (existe_regra_propria, tudo_liberado, lista_abas)."""
+    _garantir_tabela_permissoes_empresa(db_name)
+    emp_key = str(empresa_nome or "").strip().upper()
+    usr_key = str(usuario_nome or "").strip().upper()
+    if not emp_key or not usr_key:
+        return False, True, list(ABAS_SISTEMA_EMPRESA)
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        row = conn.execute(
+            """
+            SELECT tudo_liberado, abas_json
+            FROM permissoes_abas_usuario
+            WHERE UPPER(TRIM(empresa_nome)) = ?
+              AND UPPER(TRIM(usuario_nome)) = ?
+            """,
+            (emp_key, usr_key),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row:
+        return False, True, list(ABAS_SISTEMA_EMPRESA)
+
+    tudo_flag = bool(row[0])
+    try:
+        abas = [a for a in json.loads(row[1]) if a in ABAS_SISTEMA_EMPRESA]
+    except Exception:
+        abas = list(ABAS_SISTEMA_EMPRESA)
+
+    if tudo_flag:
+        return True, True, list(ABAS_SISTEMA_EMPRESA)
+    return True, False, abas
+
+
+def _salvar_perm_usuario(db_name, empresa_nome, usuario_nome, tudo_liberado, abas_selecionadas):
+    _garantir_tabela_permissoes_empresa(db_name)
+    emp_key = str(empresa_nome or "").strip().upper()
+    usr_key = str(usuario_nome or "").strip().upper()
+    if not emp_key or not usr_key:
+        return
+    abas_finais = (
+        list(ABAS_SISTEMA_EMPRESA)
+        if tudo_liberado
+        else [a for a in abas_selecionadas if a in ABAS_SISTEMA_EMPRESA]
+    )
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            INSERT INTO permissoes_abas_usuario (empresa_nome, usuario_nome, tudo_liberado, abas_json)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(empresa_nome, usuario_nome) DO UPDATE SET
+                tudo_liberado = excluded.tudo_liberado,
+                abas_json = excluded.abas_json
+            """,
+            (emp_key, usr_key, 1 if tudo_liberado else 0, json.dumps(abas_finais)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _remover_perm_usuario(db_name, empresa_nome, usuario_nome):
+    _garantir_tabela_permissoes_empresa(db_name)
+    emp_key = str(empresa_nome or "").strip().upper()
+    usr_key = str(usuario_nome or "").strip().upper()
+    if not emp_key or not usr_key:
+        return
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            DELETE FROM permissoes_abas_usuario
+            WHERE UPPER(TRIM(empresa_nome)) = ?
+              AND UPPER(TRIM(usuario_nome)) = ?
+            """,
+            (emp_key, usr_key),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def obter_abas_permitidas_empresa(db_name, empresa_nome, usuario_nome=None):
+    """Prioriza a regra individual do funcionário; se não existir, usa a da empresa."""
+    if usuario_nome:
+        tem_regra, tudo_usr, abas_usr = _carregar_perm_usuario(db_name, empresa_nome, usuario_nome)
+        if tem_regra:
+            return list(ABAS_SISTEMA_EMPRESA) if tudo_usr else abas_usr
+
+    tudo_emp, abas_emp = _carregar_perm_empresa(db_name, empresa_nome)
+    return list(ABAS_SISTEMA_EMPRESA) if tudo_emp else abas_emp
 
 
 def renderizar_aba_admin(
@@ -319,29 +424,81 @@ def renderizar_aba_admin(
         else:
             st.info("Nenhum usuário cadastrado no sistema.")
 
-        # --- ABAS LIBERADAS POR EMPRESA ---
+        # --- ABAS LIBERADAS POR EMPRESA E FUNCIONÁRIO ---
         st.markdown("---")
-        st.subheader("🗂️ Abas Permitidas por Empresa")
-        st.markdown("Escolha a empresa. Por padrão, **Tudo** vem marcado; desmarque **Tudo** para escolher apenas as abas que ela pode ver e clique em salvar.")
+        st.subheader("🗂️ Abas Permitidas por Empresa e Funcionário")
+        st.markdown("Escolha a **Empresa** e, se quiser, um **Funcionário** com acesso no sistema. Por padrão, **Tudo** vem marcado; desmarque **Tudo** para escolher apenas as abas liberadas.")
 
         conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
         empresas_set = set()
-        for _tbl, _col in [("usuarios_sistema", "empresa"), ("base_funcionarios", "empresa")]:
-            try:
-                _rows_e = conn_emp.execute(f"SELECT DISTINCT {_col} FROM {_tbl} WHERE {_col} IS NOT NULL AND TRIM({_col}) != ''").fetchall()
-                for _r in _rows_e:
-                    empresas_set.add(str(_r[0]).strip())
-            except Exception:
-                pass
+        usuarios_por_empresa = {}
+        try:
+            _rows_u = conn_emp.execute(
+                """
+                SELECT DISTINCT TRIM(empresa), TRIM(nome), COALESCE(TRIM(cpf), '')
+                FROM usuarios_sistema
+                WHERE empresa IS NOT NULL AND TRIM(empresa) != ''
+                  AND nome IS NOT NULL AND TRIM(nome) != ''
+                """
+            ).fetchall()
+            for _emp, _nome, _cpf in _rows_u:
+                empresas_set.add(_emp)
+                _key_u = _emp.strip().upper()
+                usuarios_por_empresa.setdefault(_key_u, [])
+                _rotulo = f"{_nome} (CPF: {_cpf})" if _cpf else _nome
+                usuarios_por_empresa[_key_u].append({"nome": _nome, "rotulo": _rotulo})
+        except Exception:
+            pass
+
+        try:
+            _rows_f = conn_emp.execute(
+                "SELECT DISTINCT TRIM(empresa) FROM base_funcionarios WHERE empresa IS NOT NULL AND TRIM(empresa) != ''"
+            ).fetchall()
+            for (_emp,) in _rows_f:
+                empresas_set.add(_emp)
+        except Exception:
+            pass
         conn_emp.close()
 
         lista_empresas_perm = sorted(empresas_set, key=lambda x: x.lower())
 
         if lista_empresas_perm:
-            emp_perm_sel = st.selectbox("Selecione a empresa", lista_empresas_perm, key="sel_emp_perm_abas")
-            tudo_salvo, abas_salvas = _carregar_perm_empresa(DB_NAME, emp_perm_sel)
+            c_pe1, c_pe2 = st.columns(2)
+            with c_pe1:
+                emp_perm_sel = st.selectbox("1. Selecione a empresa", lista_empresas_perm, key="sel_emp_perm_abas")
 
-            key_tudo = f"chk_perm_tudo_{emp_perm_sel}"
+            lista_usrs_emp = sorted(
+                usuarios_por_empresa.get(emp_perm_sel.strip().upper(), []),
+                key=lambda item: item["rotulo"].lower(),
+            )
+            opcoes_alvo = [PADRAO_EMPRESA_LABEL] + [item["rotulo"] for item in lista_usrs_emp]
+            mapa_rotulo_nome = {item["rotulo"]: item["nome"] for item in lista_usrs_emp}
+
+            with c_pe2:
+                alvo_sel = st.selectbox(
+                    "2. Funcionário com acesso (ou Padrão da Empresa)",
+                    opcoes_alvo,
+                    key=f"sel_alvo_perm_{emp_perm_sel}",
+                )
+
+            eh_funcionario = alvo_sel != PADRAO_EMPRESA_LABEL
+            nome_func_sel = mapa_rotulo_nome.get(alvo_sel, "")
+
+            if eh_funcionario:
+                tem_regra_u, tudo_u, abas_u = _carregar_perm_usuario(DB_NAME, emp_perm_sel, nome_func_sel)
+                if tem_regra_u:
+                    tudo_salvo, abas_salvas = tudo_u, abas_u
+                    st.caption(f"📌 Regra individual ativa para **{nome_func_sel}**.")
+                else:
+                    tudo_salvo, abas_salvas = _carregar_perm_empresa(DB_NAME, emp_perm_sel)
+                    st.caption(f"ℹ️ Sem regra individual ainda — herdando o padrão da empresa **{emp_perm_sel}**.")
+                escopo_key = f"{emp_perm_sel}__{nome_func_sel}"
+            else:
+                tudo_salvo, abas_salvas = _carregar_perm_empresa(DB_NAME, emp_perm_sel)
+                st.caption(f"🏢 Configurando o padrão da empresa **{emp_perm_sel}**.")
+                escopo_key = f"{emp_perm_sel}__EMPRESA"
+
+            key_tudo = f"chk_perm_tudo_{escopo_key}"
             if key_tudo not in st.session_state:
                 st.session_state[key_tudo] = tudo_salvo
 
@@ -353,22 +510,40 @@ def renderizar_aba_admin(
                 cols_p = st.columns(3)
                 for idx, nome_aba in enumerate(ABAS_SISTEMA_EMPRESA):
                     with cols_p[idx % 3]:
-                        st.checkbox(nome_aba, value=True, disabled=True, key=f"chk_perm_all_{emp_perm_sel}_{idx}")
+                        st.checkbox(nome_aba, value=True, disabled=True, key=f"chk_perm_all_{escopo_key}_{idx}")
             else:
                 cols_p = st.columns(3)
                 for idx, nome_aba in enumerate(ABAS_SISTEMA_EMPRESA):
-                    key_item = f"chk_perm_aba_{emp_perm_sel}_{idx}"
+                    key_item = f"chk_perm_aba_{escopo_key}_{idx}"
                     if key_item not in st.session_state:
                         st.session_state[key_item] = nome_aba in abas_salvas
                     with cols_p[idx % 3]:
                         if st.checkbox(nome_aba, key=key_item):
                             abas_escolhidas.append(nome_aba)
 
-            if st.button("💾 Salvar Abas da Empresa", key="btn_salvar_perm_abas_emp", use_container_width=True):
-                _salvar_perm_empresa(DB_NAME, emp_perm_sel, marcado_tudo, abas_escolhidas)
-                st.session_state["msg_sucesso"] = f"✅ Abas salvas para a empresa {emp_perm_sel}!"
-                registrar_log_func("Administrador", emp_perm_sel, f"Atualizou abas permitidas (Tudo={marcado_tudo})")
-                st.rerun()
+            col_b1, col_b2 = st.columns([2, 1] if eh_funcionario else [1, 0.01])
+            with col_b1:
+                if st.button("💾 Salvar Abas", key=f"btn_salvar_perm_{escopo_key}", use_container_width=True):
+                    if eh_funcionario:
+                        _salvar_perm_usuario(DB_NAME, emp_perm_sel, nome_func_sel, marcado_tudo, abas_escolhidas)
+                        st.session_state["msg_sucesso"] = f"✅ Abas salvas para {nome_func_sel} ({emp_perm_sel})!"
+                        registrar_log_func("Administrador", emp_perm_sel, f"Atualizou abas do usuário {nome_func_sel} (Tudo={marcado_tudo})")
+                    else:
+                        _salvar_perm_empresa(DB_NAME, emp_perm_sel, marcado_tudo, abas_escolhidas)
+                        st.session_state["msg_sucesso"] = f"✅ Abas padrão salvas para a empresa {emp_perm_sel}!"
+                        registrar_log_func("Administrador", emp_perm_sel, f"Atualizou abas padrão da empresa (Tudo={marcado_tudo})")
+                    st.rerun()
+
+            if eh_funcionario:
+                with col_b2:
+                    if st.button("↩️ Usar Padrão da Empresa", key=f"btn_reset_perm_{escopo_key}", use_container_width=True):
+                        _remover_perm_usuario(DB_NAME, emp_perm_sel, nome_func_sel)
+                        for k in list(st.session_state.keys()):
+                            if k.startswith(f"chk_perm_tudo_{escopo_key}") or k.startswith(f"chk_perm_aba_{escopo_key}"):
+                                del st.session_state[k]
+                        st.session_state["msg_sucesso"] = f"✅ {nome_func_sel} voltou a usar o padrão da empresa!"
+                        registrar_log_func("Administrador", emp_perm_sel, f"Removeu regra individual de {nome_func_sel}")
+                        st.rerun()
         else:
             st.info("Nenhuma empresa encontrada nas tabelas de usuários ou funcionários.")
 
@@ -505,10 +680,4 @@ def renderizar_aba_admin(
             st.download_button(
                 label="📥 Baixar Banco de Dados Completo (.db)",
                 data=bytes_db,
-                file_name=f"backup_cassilab_{datetime.now().strftime('%Y-%m-%d_%H-%M')}.db",
-                mime="application/octet-stream",
-                key="btn_baixar_backup_db_admin",
-                use_container_width=True
-            )
-        else:
-            st.warning(f"⚠️ Arquivo de banco de dados não encontrado em: `{caminho_db}`")
+                file_name=f"backup_cassilab_{datetime.now().strftime('%Y-%m-%d_%H-%
