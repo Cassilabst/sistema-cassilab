@@ -2578,7 +2578,8 @@ if st.session_state.get("is_admin", False):
     ]
 else:
     _emp_atual = st.session_state.get("empresa_usuario") or emp_nome
-    opcoes_menu = obter_abas_permitidas_empresa(DB_NAME, _emp_atual)
+    _usr_atual = st.session_state.get("nome_usuario", "")
+    opcoes_menu = obter_abas_permitidas_empresa(DB_NAME, _emp_atual, _usr_atual)
     if not opcoes_menu:
         opcoes_menu = ["Alterar Senha"]
 
