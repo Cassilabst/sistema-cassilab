@@ -1,8 +1,98 @@
-import streamlit as st
-import sqlite3
-import pandas as pd
+import json
 import os
+import sqlite3
 from datetime import datetime
+import pandas as pd
+import streamlit as st
+
+CATALOGO_ABAS_EMPRESA = {
+    "epi": "🦺 EPIs",
+    "treinamentos": "🎓 Treinamentos",
+    "exames": "🩺 Exames (ASO)",
+    "documentos": "📄 Documentos",
+    "absenteismo": "📉 Absenteísmo",
+}
+
+
+def _garantir_tabela_permissoes_empresa(db_name):
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS permissoes_abas_empresa (
+                empresa_nome TEXT PRIMARY KEY,
+                tudo_liberado INTEGER NOT NULL DEFAULT 1,
+                abas_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _carregar_perm_empresa(db_name, empresa_nome):
+    _garantir_tabela_permissoes_empresa(db_name)
+    todas = list(CATALOGO_ABAS_EMPRESA.keys())
+    emp_key = str(empresa_nome or "").strip().upper()
+    if not emp_key:
+        return True, todas
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        row = conn.execute(
+            """
+            SELECT tudo_liberado, abas_json
+            FROM permissoes_abas_empresa
+            WHERE UPPER(TRIM(empresa_nome)) = ?
+            """,
+            (emp_key,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not row:
+        return True, todas
+
+    tudo_flag = bool(row[0])
+    try:
+        abas = [k for k in json.loads(row[1]) if k in CATALOGO_ABAS_EMPRESA]
+    except Exception:
+        abas = todas
+
+    return (True, todas) if tudo_flag else (False, abas)
+
+
+def _salvar_perm_empresa(db_name, empresa_nome, tudo_liberado, abas_selecionadas):
+    _garantir_tabela_permissoes_empresa(db_name)
+    emp_key = str(empresa_nome or "").strip().upper()
+    if not emp_key:
+        return
+    todas = list(CATALOGO_ABAS_EMPRESA.keys())
+    abas_finais = todas if tudo_liberado else [k for k in abas_selecionadas if k in CATALOGO_ABAS_EMPRESA]
+
+    conn = sqlite3.connect(db_name, timeout=10.0)
+    try:
+        conn.execute(
+            """
+            INSERT INTO permissoes_abas_empresa (empresa_nome, tudo_liberado, abas_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(empresa_nome) DO UPDATE SET
+                tudo_liberado = excluded.tudo_liberado,
+                abas_json = excluded.abas_json
+            """,
+            (emp_key, 1 if tudo_liberado else 0, json.dumps(abas_finais)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def obter_abas_permitidas_empresa(db_name, empresa_nome):
+    """Use no arquivo principal para pegar a lista de chaves de abas liberadas para a empresa."""
+    _, abas = _carregar_perm_empresa(db_name, empresa_nome)
+    return abas
+
 
 def renderizar_aba_admin(
     DB_NAME,
@@ -39,6 +129,7 @@ def renderizar_aba_admin(
         ''')
         conn_init.commit()
         conn_init.close()
+        _garantir_tabela_permissoes_empresa(DB_NAME)
 
         col_h1, col_h2 = st.columns([0.8, 0.2])
         with col_h1: st.title("🛠️ Painel Administrativo e Configurações")
@@ -216,6 +307,59 @@ def renderizar_aba_admin(
                     st.warning("⚠️ Selecione apenas um usuário marcando o quadradinho.")
         else:
             st.info("Nenhum usuário cadastrado no sistema.")
+
+        # --- NOVA SEÇÃO: ABAS LIBERADAS POR EMPRESA ---
+        st.markdown("---")
+        st.subheader("🗂️ Abas Permitidas por Empresa")
+        st.markdown("Escolha a empresa. Por padrão, **Tudo** vem marcado; desmarque **Tudo** para escolher apenas as abas que ela pode ver e clique em salvar.")
+
+        conn_emp = sqlite3.connect(DB_NAME, timeout=10.0)
+        empresas_set = set()
+        for _tbl, _col in [("usuarios_sistema", "empresa"), ("base_funcionarios", "empresa")]:
+            try:
+                _rows_e = conn_emp.execute(f"SELECT DISTINCT {_col} FROM {_tbl} WHERE {_col} IS NOT NULL AND TRIM({_col}) != ''").fetchall()
+                for _r in _rows_e:
+                    empresas_set.add(str(_r[0]).strip())
+            except Exception:
+                pass
+        conn_emp.close()
+
+        lista_empresas_perm = sorted(empresas_set, key=lambda x: x.lower())
+
+        if lista_empresas_perm:
+            emp_perm_sel = st.selectbox("Selecione a empresa", lista_empresas_perm, key="sel_emp_perm_abas")
+            tudo_salvo, abas_salvas = _carregar_perm_empresa(DB_NAME, emp_perm_sel)
+
+            key_tudo = f"chk_perm_tudo_{emp_perm_sel}"
+            if key_tudo not in st.session_state:
+                st.session_state[key_tudo] = tudo_salvo
+
+            marcado_tudo = st.checkbox("Tudo", key=key_tudo)
+
+            abas_escolhidas = []
+            if marcado_tudo:
+                abas_escolhidas = list(CATALOGO_ABAS_EMPRESA.keys())
+                cols_p = st.columns(2)
+                for idx, (_, rotulo_aba) in enumerate(CATALOGO_ABAS_EMPRESA.items()):
+                    with cols_p[idx % 2]:
+                        st.checkbox(rotulo_aba, value=True, disabled=True, key=f"chk_perm_all_{emp_perm_sel}_{idx}")
+            else:
+                cols_p = st.columns(2)
+                for idx, (chave_aba, rotulo_aba) in enumerate(CATALOGO_ABAS_EMPRESA.items()):
+                    key_item = f"chk_perm_aba_{emp_perm_sel}_{chave_aba}"
+                    if key_item not in st.session_state:
+                        st.session_state[key_item] = chave_aba in abas_salvas
+                    with cols_p[idx % 2]:
+                        if st.checkbox(rotulo_aba, key=key_item):
+                            abas_escolhidas.append(chave_aba)
+
+            if st.button("💾 Salvar Abas da Empresa", key="btn_salvar_perm_abas_emp", use_container_width=True):
+                _salvar_perm_empresa(DB_NAME, emp_perm_sel, marcado_tudo, abas_escolhidas)
+                st.session_state["msg_sucesso"] = f"✅ Abas salvas para a empresa {emp_perm_sel}!"
+                registrar_log_func("Administrador", emp_perm_sel, f"Atualizou abas permitidas (Tudo={marcado_tudo})")
+                st.rerun()
+        else:
+            st.info("Nenhuma empresa encontrada nas tabelas de usuários ou funcionários.")
 
         st.markdown("---")
         st.subheader("➕ Cadastrar ou Restaurar Acesso Puxando da Base de Funcionários")
