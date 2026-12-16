@@ -2551,7 +2551,7 @@ def _exibir_faixa_empresa_ativa(db_name, nome_empresa):
 query_params = st.query_params
 menu_url = query_params.get("menu", None)
 
-from seu_arquivo_admin import obter_abas_permitidas_empresa
+from modulo_admin import obter_abas_permitidas_empresa
 
 if st.session_state.get("is_admin", False):
     opcoes_menu = [
