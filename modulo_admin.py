@@ -116,7 +116,6 @@ def renderizar_aba_admin(
     if not is_admin:
         st.warning("🔒 Área exclusiva para o Administrador.")
     else:
-        # Garante a criação automática das tabelas essenciais para evitar erros
         conn_init = sqlite3.connect(DB_NAME, timeout=10.0)
         cursor_init = conn_init.cursor()
         cursor_init.execute('''
@@ -320,7 +319,7 @@ def renderizar_aba_admin(
         else:
             st.info("Nenhum usuário cadastrado no sistema.")
 
-        # --- NOVA SEÇÃO: ABAS LIBERADAS POR EMPRESA ---
+        # --- ABAS LIBERADAS POR EMPRESA ---
         st.markdown("---")
         st.subheader("🗂️ Abas Permitidas por Empresa")
         st.markdown("Escolha a empresa. Por padrão, **Tudo** vem marcado; desmarque **Tudo** para escolher apenas as abas que ela pode ver e clique em salvar.")
@@ -417,32 +416,22 @@ def renderizar_aba_admin(
                         mensagem_erro_senha = ""
 
                         if senha_final:
-                            # 1. Valida tamanho mínimo (6 dígitos)
                             if len(senha_final) < 6:
                                 senha_valida = False
                                 mensagem_erro_senha = "❌ A senha deve ter pelo menos 6 caracteres."
-                            
-                            # 2. Valida letra maiúscula
                             elif not any(c.isupper() for c in senha_final):
                                 senha_valida = False
                                 mensagem_erro_senha = "❌ A senha deve conter pelo menos uma letra maiúscula."
-                            
-                            # 3. Valida símbolo / caractere especial
                             elif not any(not c.isalnum() for c in senha_final):
                                 senha_valida = False
                                 mensagem_erro_senha = "❌ A senha deve conter pelo menos um símbolo/caractere especial (ex: @, #, $, !, etc.)."
-                            
-                            # 4. Valida sequências óbvias
                             elif senha_final in ["123456", "12345", "654321", "111111", "222222", "333333", "444444", "555555", "666666", "777777", "888888", "999999", "000000"]:
                                 senha_valida = False
-                                mensagem_erro_senha = "❌ A senha não pode ser uma sequência óbvia (ex: 123456)."
-                            
-                            # 5. Valida se é igual ao CPF
+                                mensagem_erro_senha = "❌ A senha não pode ser uma sequência óbvvia (ex: 123456)."
                             elif cpf_limpo and senha_final == cpf_limpo:
                                 senha_valida = False
                                 mensagem_erro_senha = "❌ A senha não pode ser igual ao número do CPF."
                         else:
-                            # Senha padrão que já atende a todos os critérios (6+ caracteres, maiúscula e símbolo)
                             senha_final = "Cassilab@2026"
 
                         if not senha_valida:
