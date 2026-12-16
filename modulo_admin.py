@@ -5,13 +5,23 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-CATALOGO_ABAS_EMPRESA = {
-    "epi": "🦺 EPIs",
-    "treinamentos": "🎓 Treinamentos",
-    "exames": "🩺 Exames (ASO)",
-    "documentos": "📄 Documentos",
-    "absenteismo": "📉 Absenteísmo",
-}
+ABAS_SISTEMA_EMPRESA = [
+    "Dashboard / Visão Geral",
+    "Gestão de Funcionários",
+    "Treinamentos",
+    "Exames Ocupacionais",
+    "Controle de Absenteísmo",
+    "Controle de EPIs",
+    "Controle de Extintores",
+    "Controle de Documentos",
+    "Acervo Técnico",
+    "Alterar Senha",
+    "Relatórios Consolidados",
+    "Emissor de Ordem de Serviço",
+    "Consulta de CAs",
+    "Normas Regulamentadoras",
+    "Checklists",
+]
 
 
 def _garantir_tabela_permissoes_empresa(db_name):
@@ -33,10 +43,9 @@ def _garantir_tabela_permissoes_empresa(db_name):
 
 def _carregar_perm_empresa(db_name, empresa_nome):
     _garantir_tabela_permissoes_empresa(db_name)
-    todas = list(CATALOGO_ABAS_EMPRESA.keys())
     emp_key = str(empresa_nome or "").strip().upper()
     if not emp_key:
-        return True, todas
+        return True, list(ABAS_SISTEMA_EMPRESA)
 
     conn = sqlite3.connect(db_name, timeout=10.0)
     try:
@@ -52,15 +61,15 @@ def _carregar_perm_empresa(db_name, empresa_nome):
         conn.close()
 
     if not row:
-        return True, todas
+        return True, list(ABAS_SISTEMA_EMPRESA)
 
     tudo_flag = bool(row[0])
     try:
-        abas = [k for k in json.loads(row[1]) if k in CATALOGO_ABAS_EMPRESA]
+        abas = [a for a in json.loads(row[1]) if a in ABAS_SISTEMA_EMPRESA]
     except Exception:
-        abas = todas
+        abas = list(ABAS_SISTEMA_EMPRESA)
 
-    return (True, todas) if tudo_flag else (False, abas)
+    return (True, list(ABAS_SISTEMA_EMPRESA)) if tudo_flag else (False, abas)
 
 
 def _salvar_perm_empresa(db_name, empresa_nome, tudo_liberado, abas_selecionadas):
@@ -68,8 +77,11 @@ def _salvar_perm_empresa(db_name, empresa_nome, tudo_liberado, abas_selecionadas
     emp_key = str(empresa_nome or "").strip().upper()
     if not emp_key:
         return
-    todas = list(CATALOGO_ABAS_EMPRESA.keys())
-    abas_finais = todas if tudo_liberado else [k for k in abas_selecionadas if k in CATALOGO_ABAS_EMPRESA]
+    abas_finais = (
+        list(ABAS_SISTEMA_EMPRESA)
+        if tudo_liberado
+        else [a for a in abas_selecionadas if a in ABAS_SISTEMA_EMPRESA]
+    )
 
     conn = sqlite3.connect(db_name, timeout=10.0)
     try:
@@ -89,7 +101,7 @@ def _salvar_perm_empresa(db_name, empresa_nome, tudo_liberado, abas_selecionadas
 
 
 def obter_abas_permitidas_empresa(db_name, empresa_nome):
-    """Use no arquivo principal para pegar a lista de chaves de abas liberadas para a empresa."""
+    """Retorna a lista exata dos nomes das abas liberadas para a empresa."""
     _, abas = _carregar_perm_empresa(db_name, empresa_nome)
     return abas
 
