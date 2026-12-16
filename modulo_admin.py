@@ -350,20 +350,20 @@ def renderizar_aba_admin(
 
             abas_escolhidas = []
             if marcado_tudo:
-                abas_escolhidas = list(CATALOGO_ABAS_EMPRESA.keys())
-                cols_p = st.columns(2)
-                for idx, (_, rotulo_aba) in enumerate(CATALOGO_ABAS_EMPRESA.items()):
-                    with cols_p[idx % 2]:
-                        st.checkbox(rotulo_aba, value=True, disabled=True, key=f"chk_perm_all_{emp_perm_sel}_{idx}")
+                abas_escolhidas = list(ABAS_SISTEMA_EMPRESA)
+                cols_p = st.columns(3)
+                for idx, nome_aba in enumerate(ABAS_SISTEMA_EMPRESA):
+                    with cols_p[idx % 3]:
+                        st.checkbox(nome_aba, value=True, disabled=True, key=f"chk_perm_all_{emp_perm_sel}_{idx}")
             else:
-                cols_p = st.columns(2)
-                for idx, (chave_aba, rotulo_aba) in enumerate(CATALOGO_ABAS_EMPRESA.items()):
-                    key_item = f"chk_perm_aba_{emp_perm_sel}_{chave_aba}"
+                cols_p = st.columns(3)
+                for idx, nome_aba in enumerate(ABAS_SISTEMA_EMPRESA):
+                    key_item = f"chk_perm_aba_{emp_perm_sel}_{idx}"
                     if key_item not in st.session_state:
-                        st.session_state[key_item] = chave_aba in abas_salvas
-                    with cols_p[idx % 2]:
-                        if st.checkbox(rotulo_aba, key=key_item):
-                            abas_escolhidas.append(chave_aba)
+                        st.session_state[key_item] = nome_aba in abas_salvas
+                    with cols_p[idx % 3]:
+                        if st.checkbox(nome_aba, key=key_item):
+                            abas_escolhidas.append(nome_aba)
 
             if st.button("💾 Salvar Abas da Empresa", key="btn_salvar_perm_abas_emp", use_container_width=True):
                 _salvar_perm_empresa(DB_NAME, emp_perm_sel, marcado_tudo, abas_escolhidas)
